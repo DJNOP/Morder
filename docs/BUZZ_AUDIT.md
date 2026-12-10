@@ -2,7 +2,7 @@
 
 ## Audit scope and repository state
 
-Buzz was inspected read-only at `C:\Users\Nicho\Desktop\Buzz` on 2026-09-17.
+Buzz was inspected read-only in a local checkout on 2026-09-17.
 The remote is `https://github.com/DJNOP/Party-game.git`. The source
 implementation inspected is the state represented by `5638999` (the current
 `main` implementation).

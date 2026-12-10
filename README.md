@@ -6,52 +6,58 @@ phone for private information and actions.
 
 > The software runs the game, but the people in the room are the game.
 
-## Current state
+## Status
 
-M1, the complete initial four-role ruleset, is implemented and technically
-verified:
+Morder is a personal project in progress. The first playable ruleset is
+implemented: a host creates a room, players join from their phones by QR code,
+and the server runs a complete game with Murderer, Doctor, Sheriff, and
+Civilian roles through night, discussion, and voting phases.
 
-- one command starts the host, phone/player client, and Socket.IO server;
-- Windows launchers start the stack, open the host when it is ready, and stop
-  only the tracked Morder process tree;
-- a host creates an ephemeral room with a short non-ambiguous code;
-- the host shows a locally generated QR code, room-specific LAN join URL, and
-  live public lobby;
-- players join with a validated display name;
-- a phone can take or choose a photo, preview a browser-normalized JPEG, upload
-  it through its authenticated Socket.IO session, and replace it while the
-  lobby is open;
-- the host shows temporary player photos separately from lightweight lobby
-  projections, with an initial fallback when no photo exists;
-- joins and connection changes appear on the host without a refresh;
-- a private reconnect capability restores the same player after refresh or a
-  brief connection loss instead of creating a duplicate;
-- multiple rooms are isolated, and the lobby has no four-player assumption;
-- the host receives an explicit public projection while each phone receives
-  only its own private session; and
-- the host can authoritatively lock the roster; new joins and photo changes are
-  then rejected while existing players may reconnect;
-- the host configures exact counts of Murderers, Doctors, Sheriffs, and
-  Civilians before starting;
-- the server assigns roles, validates targets, resolves full living-team
-  consensus, applies protection, runs Sheriff investigations, counts private
-  votes, eliminates players, and determines the winner;
-- fixed server-owned timers run night, Sheriff result, morning, voting, and
-  vote result phases without advancing early;
-- the shared screen receives no live roles, targets, consensus, Sheriff result,
-  or ballots; living daytime phones receive the same role-neutral projection;
-- current unconfirmed choices count at the deadline, confirmation locks a
-  choice, abstentions count as no vote, and a tied highest vote eliminates
-  nobody;
-- reconnect restores the current authorized game view and any current personal
-  selection; final roles are revealed on the shared screen only at game end;
-  and
-- host disconnect or server restart closes the ephemeral room and deletes its
-  in-memory photos.
+According to the [status dashboard](docs/STATUS.md), the complete game has not
+yet been played by a group of people on physical phones; that playtest is the
+next step. Everything runs on one computer on a local network: there is no
+persistent storage, account system, matchmaking, or hosted deployment, and no
+roles beyond the four initial ones.
 
-The single next task is the first real social playtest. There is still no
-persistent storage, account system, matchmaking, deployment platform, or role
-system beyond the four initial roles.
+The detailed list of implemented behaviour is in
+[docs/CURRENT_STATE.md](docs/CURRENT_STATE.md).
+
+## Run it locally
+
+Requirements: npm and Node.js `^20.19.0` or `>=22.12.0`, which the Vite
+version in the lockfile requires.
+
+```powershell
+npm install
+npm run dev
+```
+
+`npm run dev` builds the shared package and starts three processes: the
+Socket.IO server on port 3101, the shared host screen on port 5183, and the
+phone client on port 5184.
+
+1. Open the host at [http://localhost:5183](http://localhost:5183) and select
+   **Create room**.
+2. Connect the phones to the same trusted local network, then scan the QR code
+   shown on the host or open the join URL the host displays.
+3. Each player enters a name, joins, and can take or choose a photo.
+4. On the host, select **Lock roster**, set the four role counts, and select
+   **Start game**. Then follow the phase instructions on the shared screen and
+   the phones.
+
+On Windows, use `npm.cmd` in place of `npm` if PowerShell blocks `npm.ps1`, or
+use the `START_MORDER.cmd` and `STOP_MORDER.cmd` launchers. The sections below
+describe the launchers, local-network play, and the automated checks in more
+detail.
+
+## Stack
+
+- TypeScript, organised as native npm workspaces.
+- Host screen and phone client: React 19 with Vite 8.
+- Server: Node.js with Socket.IO 4. Room, game, and photo state is held in
+  memory only.
+- Tests: Vitest. A GitHub Actions workflow runs `npm ci`, typecheck, the tests,
+  and the production build.
 
 ## Repository layout
 
@@ -220,6 +226,8 @@ boundaries and stop at the agreed outcome.
 
 - [Product](docs/PRODUCT.md) — durable purpose, experience principles, and scope.
 - [Status dashboard](docs/STATUS.md) — verified state, milestones, and one next task.
+- [Current state](docs/CURRENT_STATE.md) — detailed list of implemented behaviour,
+  moved from this README.
 - [GitHub Project: Morder Development](https://github.com/users/DJNOP/projects/3)
   — lightweight `Done` / `Now` / `Next` / `Later` roadmap.
 - [Decisions](docs/DECISIONS.md) — deliberately accepted choices.
