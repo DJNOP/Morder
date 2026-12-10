@@ -23,6 +23,9 @@ npm-debug.log*
 .cache/
 .vite/
 
+# Local agent and tool configuration
+.codex/
+
 # Editors and operating systems
 .idea/
 .vscode/
