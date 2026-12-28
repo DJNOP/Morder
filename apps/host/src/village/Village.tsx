@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { PhaseNotice, roleNames, type PhaseNoticeProps } from "../PhaseNotice";
 import { PlayerPortrait } from "../PlayerPortrait";
 import { H, W, fitName, layoutTown } from "./layout";
-import { cuesFor, ease, momentFrom, type Moment } from "./moment";
-import { figuresAt, loadPainter, restingAt, type Painter } from "./scene";
+import { cuesFor, dayClock, ease, momentFrom, type Moment } from "./moment";
+import { boatsAt, figuresAt, loadPainter, restingAt, type Painter } from "./scene";
 import { coastSamples, createSound, hashSamples, mixCues } from "./sound";
 
 const measure = (() => {
@@ -33,6 +33,9 @@ export const Village = ({ fallback, ...notice }: PhaseNoticeProps & { fallback: 
   const lastMoment = useRef<Moment | undefined>(undefined);
   lastMoment.current = momentFrom(lobby, lastMoment.current, elapsed());
   const moment = lastMoment.current;
+  // Clothes are public and fixed during a game. They never enter the moment, so they cannot move or sound anything.
+  const wardrobe = useRef(players.map(({ appearance }) => appearance));
+  wardrobe.current = players.map(({ appearance }) => appearance);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [painter, setPainter] = useState<Painter>();
   const [failed, setFailed] = useState(false);
@@ -71,10 +74,12 @@ export const Village = ({ fallback, ...notice }: PhaseNoticeProps & { fallback: 
       before = document.createElement("canvas"); before.width = W; before.height = H; before.getContext("2d")!.drawImage(canvas, 0, 0);
     }
     canvas.dataset.painted = moment.key;
+    // Water, clouds and boats follow one clock through the whole game, whatever phase it is in.
+    const ambientClock = () => clock.current.frozen !== null ? dayClock(moment, clock.current.frozen) : calm.matches ? 40 : performance.now() / 1000;
     const paint = () => {
       const still = calm.matches && clock.current.frozen === null;
       const t = still ? restingAt(moment) : elapsed();
-      painter(ctx, town, moment, t, still);
+      painter(ctx, town, moment, t, { clock: ambientClock(), wardrobe: wardrobe.current }, still);
       if (before && clock.current.frozen === null && t < 0.6) { ctx.globalAlpha = 1 - ease(t / 0.6); ctx.drawImage(before, 0, 0); ctx.globalAlpha = 1; }
     };
     const run = () => { paint(); if (!calm.matches && clock.current.frozen === null) frame = requestAnimationFrame(run); };
@@ -96,6 +101,9 @@ export const Village = ({ fallback, ...notice }: PhaseNoticeProps & { fallback: 
               seat: p.seat, x: round(p.x), y: round(p.y), walking: round(p.walking), headYaw: round(p.head.yaw), chest: p.chest.map(round),
               feet: p.legs.map((leg) => ({ x: round(leg.toe[0]), y: round(leg.toe[1]), planted: leg.planted })), knees: p.legs.map((leg) => leg.knee.map(round)), wrists: p.arms.map((arm) => arm.wrist.map(round)),
             })),
+            boats: boatsAt(ambientClock()).map((boat) => ({ x: round(boat.x), y: round(boat.y), width: round(boat.width), roll: round(boat.roll) })),
+            doors: town.places.map(({ door, ground, h }) => ({ height: round(door.h), ground: round(ground), nominal: round(h) })),
+            wardrobe: structuredClone(wardrobe.current),
             cueLog: structuredClone(cueLog.current), coast: hashSamples(coastSamples()), sound: sound.isOn(),
           };
         },
@@ -120,17 +128,17 @@ export const Village = ({ fallback, ...notice }: PhaseNoticeProps & { fallback: 
             const { lines, size: letters } = fitName(player.displayName, place.sign.w - 14, place.sign.h - 8, measure);
             const role = reveal.get(player.id);
             const out = player.lifeState === "eliminated";
-            const frame = place.h * 0.25;
+            const { photo } = place;
             return (
               <li key={player.id} data-player-id={player.id} data-seat={seat} data-life={player.lifeState}>
-                <div className="home-photo" style={{ ...box(place.x - frame / 2, place.top + place.h * 0.165, frame, frame), fontSize: size(frame * 0.6) }}><PlayerPortrait player={player} roomCode={lobby.roomCode} /></div>
-                {role || out ? <span className="home-tag" style={{ left: share(place.x, W), top: share(place.top + place.h * 0.165 + frame, H) }}>{[role ? roleNames[role.role] : "", out ? "ude" : ""].filter(Boolean).join(" · ")}</span> : null}
+                <div className="home-photo" style={{ ...box(photo.x, photo.y, photo.size, photo.size), fontSize: size(photo.size * 0.6) }}><PlayerPortrait player={player} roomCode={lobby.roomCode} /></div>
+                {role || out ? <span className="home-tag" style={{ left: share(photo.x + photo.size / 2, W), top: share(photo.y + photo.size, H) }}>{[role ? roleNames[role.role] : "", out ? "ude" : ""].filter(Boolean).join(" · ")}</span> : null}
                 <strong className="home-name" style={{ ...box(place.sign.x, place.sign.y, place.sign.w, place.sign.h), fontSize: size(letters) }}>{lines.map((text, i) => <span key={i}>{text}</span>)}</strong>
               </li>
             );
           })}
         </ul>
-        <div className="town-middle" style={{ width: share(town.centre - 16, W) }}><PhaseNotice {...notice} /></div>
+        <PhaseNotice {...notice} />
         <button type="button" className="sound-button" aria-pressed={soundOn} onClick={() => { sound.setOn(!soundOn); setSoundOn(!soundOn); }}>{soundOn ? "Slå lyd fra" : "Slå lyd til"}</button>
       </div>
     </main>

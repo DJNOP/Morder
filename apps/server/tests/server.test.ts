@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { io as createClient, type Socket as ClientSocket } from "socket.io-client";
 import {
   CONNECTION_ROLES,
+  HOST_CONFIGURE_PHASE_SECONDS_EVENT,
   HOST_CONFIGURE_ROLES_EVENT,
   HOST_CREATE_ROOM_EVENT,
   HOST_GET_NETWORK_ADDRESSES_EVENT,
@@ -10,6 +11,7 @@ import {
   HOST_LOBBY_STATE_EVENT,
   HOST_START_GAME_EVENT,
   HOST_START_VOTING_EVENT,
+  PLAYER_CHOOSE_HOUSE_EVENT,
   PLAYER_CONFIRM_SELECTION_EVENT,
   PLAYER_PHOTO_CONTENT_TYPE,
   PLAYER_PHOTO_MAX_BYTES,
@@ -18,6 +20,7 @@ import {
   PLAYER_RECONNECT_EVENT,
   PLAYER_ROOM_CLOSED_EVENT,
   PLAYER_SELECT_TARGET_EVENT,
+  PLAYER_SET_APPEARANCE_EVENT,
   PLAYER_STATE_EVENT,
   type ClientToServerEvents,
   type ConnectionRole,
@@ -445,6 +448,7 @@ describe("Morder lobby Socket.IO transport", () => {
     });
     expect(Object.keys(privateLockedState).sort()).toEqual([
       "game",
+      "nightWatch",
       "roomCode",
       "roomStatus",
       "self",
@@ -538,6 +542,53 @@ describe("Morder lobby Socket.IO transport", () => {
     await vi.waitFor(() => expect(originalDisconnect).toHaveBeenCalledOnce());
     // Socket.IO clients never reconnect automatically after this reason.
     expect(originalDisconnect.mock.calls[0]?.[0]).toBe("io server disconnect");
+  });
+
+  it("guards appearance, timing and the Nattevagt by connection and by value", async () => {
+    const server = await startServer();
+    const host = await connectClient(server.url, CONNECTION_ROLES.host);
+    const [ada, grace, stranger] = await Promise.all([0, 1, 2].map(() => connectClient(server.url, CONNECTION_ROLES.player)));
+    const room = expectCreated(await createRoom(host));
+    const session = expectJoined(await joinRoom(ada!, room.roomCode, "Ada"));
+    expectJoined(await joinRoom(grace!, room.roomCode, "Grace"));
+    const send = (client: TypedClient, event: string, request: unknown) =>
+      new Promise<{ ok: boolean; error?: { code: string } }>((resolve) =>
+        (client as unknown as { emit: (...args: unknown[]) => void }).emit(event, request, resolve));
+    const appearance = { figure: 9, colour: "teal" };
+
+    // The connection alone says who is dressed: naming another player is not a valid request.
+    for (const request of [null, {}, { appearance: { figure: 16, colour: null } }, { appearance: { figure: 1.5, colour: null } },
+      { appearance: { figure: 1, colour: "#123456" } }, { appearance: { figure: 1, colour: "toString" } }, { appearance, playerId: "player-2" }]) {
+      expect(await send(ada!, PLAYER_SET_APPEARANCE_EVENT, request)).toMatchObject({ ok: false, error: { code: "invalid_appearance" } });
+    }
+    expect(await send(stranger!, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: false, error: { code: "not_joined" } });
+    expect(await send(host, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: false, error: { code: "not_authorized" } });
+    const dressed = waitForEvent<PublicLobbyProjection>(host, HOST_LOBBY_STATE_EVENT);
+    expect(await send(ada!, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: true });
+    expect((await dressed).players.map((player) => player.appearance)).toEqual([appearance, { figure: 1, colour: null }]);
+
+    const phaseSeconds = { night: 15, discussion: 60, voting: 120 };
+    for (const wrong of [{ night: 14 }, { night: 20.5 }, { voting: 121 }, { discussion: 59 }, { discussion: "60" }, { morning: 6 }]) {
+      expect(await send(host, HOST_CONFIGURE_PHASE_SECONDS_EVENT, { phaseSeconds: { ...phaseSeconds, ...wrong } }))
+        .toMatchObject({ ok: false, error: { code: "invalid_phase_seconds" } });
+    }
+    expect(await send(ada!, HOST_CONFIGURE_PHASE_SECONDS_EVENT, { phaseSeconds })).toMatchObject({ ok: false, error: { code: "not_authorized" } });
+    expect(await send(host, HOST_CONFIGURE_PHASE_SECONDS_EVENT, { phaseSeconds })).toMatchObject({ ok: true, lobby: { phaseSeconds } });
+
+    const replacement = await connectClient(server.url, CONNECTION_ROLES.player);
+    await expect(reconnect(replacement, session.reconnectToken)).resolves.toMatchObject({
+      ok: true, session: { self: { id: session.self.id, appearance } },
+    });
+    await lockRoom(host);
+    await startGame(host);
+    expect(await send(host, PLAYER_CHOOSE_HOUSE_EVENT, { targetPlayerId: session.self.id })).toMatchObject({ ok: false, error: { code: "not_authorized" } });
+    expect(await send(stranger!, PLAYER_CHOOSE_HOUSE_EVENT, { targetPlayerId: session.self.id })).toMatchObject({ ok: false, error: { code: "not_joined" } });
+    expect(await send(replacement, PLAYER_CHOOSE_HOUSE_EVENT, { targetPlayerId: "nobody" })).toMatchObject({ ok: false, error: { code: "invalid_target" } });
+    expect(await send(replacement, PLAYER_CHOOSE_HOUSE_EVENT, { targetPlayerId: session.self.id })).toMatchObject({
+      ok: true, playerState: { nightWatch: { chosenPlayerId: session.self.id } },
+    });
+    expect(await send(replacement, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: false, error: { code: "game_already_started" } });
+    expect(await send(host, HOST_CONFIGURE_PHASE_SECONDS_EVENT, { phaseSeconds })).toMatchObject({ ok: false, error: { code: "game_already_started" } });
   });
 
   it("runs the four-role loop with authoritative public and private projections", async () => {

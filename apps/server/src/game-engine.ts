@@ -1,14 +1,15 @@
 import {
+  DEFAULT_PHASE_SECONDS,
   GAME_ROLES,
   MORNING_DURATION_MS,
-  NIGHT_ACTION_DURATION_MS,
   NIGHT_RESULT_DURATION_MS,
   VOTE_RESULT_DURATION_MS,
-  VOTING_DURATION_MS,
   type FinalRoleReveal,
   type GameCommandErrorCode,
   type GameRole,
   type InvestigationResultProjection,
+  type NightWatchProjection,
+  type PhaseSeconds,
   type PlayerGameProjection,
   type PublicGamePhase,
   type PublicGameProjection,
@@ -24,8 +25,11 @@ export interface GamePlayerSource extends PublicPlayerIdentity {}
 export interface InternalGamePlayer extends GamePlayerSource {
   role: GameRole;
   alive: boolean;
+  /** The effective role target or vote. */
   selection: string | null;
   confirmed: boolean;
+  /** The house this player watches tonight. It may have no effect. */
+  watching: string | null;
 }
 
 export interface InternalNightResult {
@@ -37,6 +41,7 @@ export interface GameState {
   phase: PublicGamePhase;
   round: number;
   deadline: number | null;
+  phaseSeconds: PhaseSeconds;
   players: Map<string, InternalGamePlayer>;
   nightResult: InternalNightResult | null;
   publicOutcome: PublicOutcome | null;
@@ -132,6 +137,7 @@ export const createGame = (
   counts: RoleCounts,
   now: number,
   random: () => number = Math.random,
+  phaseSeconds: PhaseSeconds = DEFAULT_PHASE_SECONDS,
 ) => {
   const validation = validateRoleCounts(counts, sources.length);
   if (!validation.valid) {
@@ -156,12 +162,14 @@ export const createGame = (
       alive: true,
       selection: null,
       confirmed: false,
+      watching: null,
     });
   }
   const game: GameState = {
     phase: "night-actions",
     round: 1,
-    deadline: now + NIGHT_ACTION_DURATION_MS,
+    deadline: now + phaseSeconds.night * 1000,
+    phaseSeconds: { ...phaseSeconds },
     players,
     nightResult: null,
     publicOutcome: null,
@@ -236,6 +244,41 @@ export const selectTarget = (
     return { ok: false, error: { code: "invalid_target", message: "That player is not a valid target." } };
   }
   player.selection = targetPlayerId;
+  // What the player sees and what counts must stay the same choice.
+  if (game.phase === "night-actions") player.watching = targetPlayerId;
+  return { ok: true };
+};
+
+/**
+ * Nattevagt: every living player may choose any living house, whatever their role. The choice
+ * becomes the role's target when the rules allow it. Otherwise it is a private observation and
+ * clears any earlier target. No answer depends on the role.
+ */
+export const chooseHouse = (
+  game: GameState,
+  playerId: string,
+  targetPlayerId: string,
+): GameCommandOutcome => {
+  const player = game.players.get(playerId);
+  if (!player) {
+    return { ok: false, error: { code: "not_joined", message: "This player is not part of the game." } };
+  }
+  if (!player.alive) {
+    return { ok: false, error: { code: "player_eliminated", message: "Eliminated players cannot make selections." } };
+  }
+  if (game.phase !== "night-actions") {
+    return { ok: false, error: { code: "invalid_phase", message: "Selections are not open in this phase." } };
+  }
+  if (player.confirmed) {
+    return { ok: false, error: { code: "selection_confirmed", message: "This selection is already confirmed." } };
+  }
+  if (!game.players.get(targetPlayerId)?.alive) {
+    return { ok: false, error: { code: "invalid_target", message: "That player is not a valid target." } };
+  }
+  player.watching = targetPlayerId;
+  player.selection = validTargetsFor(game, player).some((target) => target.id === targetPlayerId)
+    ? targetPlayerId
+    : null;
   return { ok: true };
 };
 
@@ -299,17 +342,22 @@ const resetSelections = (game: GameState) => {
   for (const player of game.players.values()) {
     player.selection = null;
     player.confirmed = false;
+    player.watching = null;
   }
+};
+
+const openVoting = (game: GameState, now: number) => {
+  resetSelections(game);
+  game.phase = "voting";
+  game.deadline = now + game.phaseSeconds.voting * 1000;
+  game.publicOutcome = null;
 };
 
 export const startVoting = (game: GameState, now: number): GameCommandOutcome => {
   if (game.phase !== "discussion") {
     return { ok: false, error: { code: "invalid_phase", message: "Voting can start only during discussion." } };
   }
-  resetSelections(game);
-  game.phase = "voting";
-  game.deadline = now + VOTING_DURATION_MS;
-  game.publicOutcome = null;
+  openVoting(game, now);
   return { ok: true };
 };
 
@@ -355,11 +403,16 @@ export const advanceTimedPhase = (game: GameState, now: number) => {
       game.phase = "result";
       game.deadline = null;
     } else {
+      const { discussion } = game.phaseSeconds;
       game.phase = "discussion";
-      game.deadline = null;
+      game.deadline = discussion == null ? null : now + discussion * 1000;
       game.nightResult = null;
       game.publicOutcome = null;
     }
+    return true;
+  }
+  if (game.phase === "discussion") {
+    openVoting(game, now);
     return true;
   }
   if (game.phase === "voting") {
@@ -378,7 +431,7 @@ export const advanceTimedPhase = (game: GameState, now: number) => {
     } else {
       game.round += 1;
       game.phase = "night-actions";
-      game.deadline = now + NIGHT_ACTION_DURATION_MS;
+      game.deadline = now + game.phaseSeconds.night * 1000;
       game.nightResult = null;
       game.publicOutcome = null;
       game.pendingWinner = null;
@@ -388,6 +441,13 @@ export const advanceTimedPhase = (game: GameState, now: number) => {
   }
   return false;
 };
+
+/** The same for host and phones. A discussion without a time limit has no deadline. */
+const discussionProjection = (game: GameState) => ({
+  phase: "discussion" as const,
+  round: game.round,
+  ...(game.deadline == null ? {} : { deadline: game.deadline }),
+});
 
 export const toPublicGameProjection = (game: GameState): PublicGameProjection => {
   const deadline = game.deadline ?? 0;
@@ -405,7 +465,7 @@ export const toPublicGameProjection = (game: GameState): PublicGameProjection =>
         outcome: game.publicOutcome!,
       };
     case "discussion":
-      return { phase: "discussion", round: game.round };
+      return discussionProjection(game);
     case "result":
       return {
         phase: "result",
@@ -468,7 +528,7 @@ export const toPlayerGameProjection = (
     return { phase: "morning", round: game.round, deadline, outcome: game.publicOutcome! };
   }
   if (game.phase === "discussion") {
-    return { phase: "discussion", round: game.round };
+    return discussionProjection(game);
   }
   if (game.phase === "voting") {
     return {
@@ -481,4 +541,15 @@ export const toPlayerGameProjection = (
     };
   }
   return { phase: "vote-result", round: game.round, deadline, outcome: game.publicOutcome! };
+};
+
+/** Living public houses in join order, so the list is the same for every role. */
+export const toNightWatchProjection = (
+  game: GameState,
+  playerId: string,
+): NightWatchProjection | null => {
+  const player = game.players.get(playerId);
+  if (game.phase !== "night-actions" || !player?.alive) return null;
+  const houses = [...game.players.values()].flatMap((house, seat) => (house.alive ? [{ ...publicIdentity(house), number: seat + 1 }] : []));
+  return { houses, chosenPlayerId: player.watching };
 };

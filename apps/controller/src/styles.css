@@ -23,8 +23,9 @@ input {
 
 .player-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   gap: 1.5rem;
   padding: 1.1rem;
   background:
@@ -88,11 +89,12 @@ header {
 
 h1 {
   margin: 0.35rem 0 0.75rem;
-  font-size: clamp(2rem, 10vw, 3.2rem);
-  line-height: 1.05;
+  font-size: clamp(1.7rem, 8vw, 2.5rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.join-card > div > p:last-child,
 .confirmation-card > p:not(.section-label) {
   color: #c9c5bc;
   line-height: 1.5;
@@ -154,48 +156,8 @@ button:disabled {
   line-height: 1.45;
 }
 
-.privacy-note {
-  margin: 1.4rem 0 0;
-  color: #888b88;
-  font-size: 0.78rem;
-  line-height: 1.4;
-}
-
 .confirmation-card {
   text-align: center;
-}
-
-.private-panel,
-.team-selections {
-  margin: 1rem 0;
-  border: 1px solid #4a4c52;
-  border-radius: 0.75rem;
-  padding: 0.9rem;
-  background: #17181b;
-  text-align: left;
-}
-
-.private-panel span,
-.private-panel strong {
-  display: block;
-}
-
-.private-panel span {
-  color: #9fa39e;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
-
-.private-panel strong {
-  margin-top: 0.3rem;
-  color: #e7d9b8;
-  font-size: 1.25rem;
-}
-
-.team-selections p {
-  margin: 0.35rem 0 0;
-  color: #bdb7a9;
-  font-size: 0.82rem;
 }
 
 .photo-preview {
@@ -217,6 +179,90 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* The player's own figure, chosen with buttons that are easy to hit. */
+.figure-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 56px;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.figure-row canvas {
+  width: 100%;
+  max-width: 11.25rem;
+  aspect-ratio: 3 / 4;
+  justify-self: center;
+  border-radius: 0.7rem;
+  background: #8f9a94;
+}
+
+.figure-row button {
+  min-height: 56px;
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 52px);
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.swatch {
+  display: grid;
+  min-height: 52px;
+  place-items: center;
+  border: 2px solid #5a5d64;
+  background: repeating-linear-gradient(45deg, #6b6459 0 7px, #857c6d 7px 14px);
+}
+
+.swatch[aria-pressed="true"] {
+  border-color: #f5f3ed;
+}
+
+.swatch svg {
+  border-radius: 50%;
+  background: #111214;
+}
+
+.swatch path {
+  fill: none;
+  stroke: #f5f3ed;
+  stroke-width: 3;
+  transform: scale(0.7);
+  transform-origin: center;
+}
+
+.photo-option {
+  margin-top: 1.25rem;
+  border-top: 1px solid #34363b;
+}
+
+.photo-option summary {
+  min-height: 52px;
+  padding: 1rem 0;
+  color: #c9c5bc;
+  cursor: pointer;
+}
+
+.photo-option > p {
+  margin: 0;
+  color: #bdb7a9;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.link-button {
+  width: 100%;
+  margin-top: 0.75rem;
+  background: none;
+  color: #c9c5bc;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .photo-actions {
@@ -254,24 +300,10 @@ button:disabled {
   font-weight: 700;
 }
 
-.waiting--locked {
-  border: 1px solid #4d4839;
-  background: #262219;
-  color: #e7d9b8;
-}
-
 @media (max-width: 390px) {
   .photo-actions {
     grid-template-columns: 1fr;
   }
-}
-
-footer {
-  overflow: hidden;
-  color: #777b78;
-  font-size: 0.68rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* In-game screens: one question or one message, filling the phone. */
@@ -281,8 +313,6 @@ footer {
   --paper-text: #26223a;
   --indigo: #2b2e4e;
   --amber: #e3a750;
-  min-height: 100dvh;
-  grid-template-rows: auto 1fr;
   gap: 0;
   padding: 0;
   background: linear-gradient(#2b2e4e, #191a2c 60%);
@@ -301,8 +331,6 @@ footer {
 }
 
 .game-screen > .section-label,
-.game-screen > .private-panel,
-.game-screen > .team-selections,
 .game-screen > .error {
   margin: 0 1rem 0.75rem;
 }
@@ -346,8 +374,7 @@ footer {
   text-align: center;
 }
 
-.calm > .section-label,
-.calm > .private-panel {
+.calm > .section-label {
   margin: 0;
 }
 
@@ -447,6 +474,13 @@ footer {
   overflow-wrap: anywhere;
 }
 
+.choice-name small {
+  display: block;
+  color: #a3a1b3;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
 .choice-mark {
   display: grid;
   width: 32px;
@@ -510,6 +544,72 @@ footer {
   flex: none;
   padding: 0 1rem;
   background: var(--amber);
+}
+
+/* The Nattevagt: dim, and identical for every role. Only the words in the slot differ. */
+.player-shell[data-night] {
+  --paper: #1d1e2b;
+  --paper-edge: #34364a;
+  --paper-text: #cfccd9;
+  --indigo: #171823;
+  background: #11121a;
+}
+
+.night-slot {
+  /* The words need five rows of text; there is room for one of them to wrap. */
+  height: 8.5rem;
+  margin: 0 0.75rem 0.5rem;
+  overflow: hidden;
+  border: 1px solid #34364a;
+  border-radius: 4px;
+  padding: 0.65rem 0.85rem;
+  background: #171823;
+  color: #cfccd9;
+  text-align: left;
+}
+
+.calm .night-slot {
+  width: 100%;
+  margin: 0;
+}
+
+.night-slot span {
+  display: block;
+  color: #a3a1b3;
+  font-size: 0.85rem;
+}
+
+.night-slot strong {
+  display: block;
+  font-size: 1.12rem;
+  overflow-wrap: anywhere;
+}
+
+.night-slot p {
+  margin: 0.3rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+
+/* Always takes its line, so a refusal moves nothing. */
+.night-error {
+  min-height: 1.4rem;
+  margin: 0 1rem 0.35rem;
+  color: #ff9aa3;
+  font-size: 0.95rem;
+}
+
+[data-night] .phone-time,
+[data-night] .section-label {
+  color: #bfa878;
+}
+
+[data-night] .portrait {
+  filter: brightness(0.7);
+}
+
+[data-night] .choice[aria-pressed="true"] {
+  background: #34364f;
 }
 
 button:active:not(:disabled) {

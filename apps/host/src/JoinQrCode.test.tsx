@@ -18,7 +18,7 @@ describe("join QR code", () => {
     );
 
     expect(markup).toContain("<svg");
-    expect(markup).toContain("<title>Join room ABCD</title>");
+    expect(markup).toContain("<title>Deltag i rum ABCD</title>");
     expect(markup).not.toContain("reconnectToken");
     expect(otherRoomMarkup).not.toBe(markup);
   });

@@ -14,7 +14,7 @@ export const JoinQrCode = ({ joinUrl, roomCode }: JoinQrCodeProps) => (
       marginSize={4}
       bgColor="#ffffff"
       fgColor="#111214"
-      title={`Join room ${roomCode}`}
+      title={`Deltag i rum ${roomCode}`}
     />
   </div>
 );

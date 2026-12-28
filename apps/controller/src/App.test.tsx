@@ -1,4 +1,4 @@
-import type { PlayerGameProjection, PlayerSession } from "@morder/shared";
+import type { NightWatchProjection, PlayerGameProjection, PlayerSession } from "@morder/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -19,21 +19,32 @@ describe("first screen", () => {
   it.each(["", "?room=ABCD"])("waits without controls while resuming (%s)", async (search) => {
     const { App } = await loadApp(search, stored);
     const markup = renderToStaticMarkup(<App />);
-    expect(markup).toContain("Waiting for connection");
+    expect(markup).toContain("Venter på forbindelse");
     expect(markup).not.toMatch(/<(button|input)/);
   });
 
-  it("shows the join form for a link to another room", async () => {
+  it("asks only for the name when a link already names the room", async () => {
     const { App } = await loadApp("?room=EFGH", stored);
     const markup = renderToStaticMarkup(<App />);
-    expect(markup).toContain('value="EFGH"');
-    expect(markup).not.toContain("Waiting for connection");
+    expect(markup).toContain("Deltag i EFGH");
+    expect(markup.match(/<input/g)).toHaveLength(1);
+    expect(markup).toContain('name="displayName"');
+    expect(markup).toContain("Skift rum");
+    expect(markup).not.toContain("Venter på forbindelse");
+  });
+
+  it("asks for code and name without a link", async () => {
+    const { App } = await loadApp();
+    const markup = renderToStaticMarkup(<App />);
+    expect(markup.match(/<input/g)).toHaveLength(2);
+    expect(markup).not.toContain("Skift rum");
   });
 
   it("shows the error and an empty code for an invalid link", async () => {
     const { App } = await loadApp("?room=nope!", stored);
     const markup = renderToStaticMarkup(<App />);
-    expect(markup).toContain("invalid room code");
+    expect(markup).toContain("Linkets rumkode er ugyldig");
+    expect(markup).toContain('name="roomCode"');
     expect(markup).not.toContain('value="ABCD"');
   });
 });
@@ -42,15 +53,18 @@ describe("timed views at the deadline", () => {
   const target = { id: "p2", displayName: "Grace", photoVersion: null };
   const teammate = { id: "p3", displayName: "Lin", photoVersion: null };
   const deadline = 50_000;
-  const render = async (game: PlayerGameProjection, now: number) => {
+  const self = { id: "p1", displayName: "Ada", photoVersion: null };
+  const houses = [self, target, teammate].map((player, i) => ({ ...player, number: i + 1 }));
+  const render = async (game: PlayerGameProjection, now: number, nightWatch: NightWatchProjection | null = null) => {
     const { GameScreen } = await loadApp();
     vi.useFakeTimers({ now });
     const session: PlayerSession = {
       roomCode: "ABCD",
       roomStatus: "locked",
       reconnectToken: "a".repeat(32),
-      self: { id: "p1", displayName: "Ada", photoVersion: null, connectionState: "connected", lifeState: "alive" },
+      self: { ...self, appearance: { figure: 0, colour: null }, connectionState: "connected", lifeState: "alive" },
       game,
+      nightWatch,
     };
     return renderToStaticMarkup(<GameScreen session={session} isLive={() => true} onState={() => {}} />);
   };
@@ -59,13 +73,48 @@ describe("timed views at the deadline", () => {
     ["action", {
       phase: "night-actions", round: 1, deadline, role: "murderer", teammates: [teammate], candidates: [target],
       teamSelections: [{ player: teammate, targetPlayerId: "p2", confirmed: true }], ownSelection: "p2", confirmed: false,
-    }, /Morder|Grace|Lin|<button/],
+    }, /Morder|Grace|Lin|Hus|<button/],
     ["Sheriff result", { phase: "night-result", round: 1, deadline, investigation: { player: target, role: "murderer" } }, /Morder|Grace|Sherif/],
   ])("hides the %s exactly at the deadline", async (_name, game, secret) => {
-    expect(await render(game, deadline - 1)).toMatch(secret);
-    const expired = await render(game, deadline);
+    const watch = game.phase === "night-actions" ? { houses, chosenPlayerId: "p2" } : null;
+    expect(await render(game, deadline - 1, watch)).toMatch(secret);
+    const expired = await render(game, deadline, watch);
     expect(expired).not.toMatch(secret);
     expect(expired).toContain("Hold telefonen for dig selv.");
+  });
+
+  // Everything but the words inside the private slot.
+  const outsideSlot = (markup: string) => markup.replace(/(<div class="night-slot">).*?(<\/div>)/, "$1$2");
+  const team = { teammates: [teammate], teamSelections: [self, teammate].map((player) => ({ player, targetPlayerId: null, confirmed: false })) };
+  const alone = { teammates: [], teamSelections: [] };
+  const nightViews: PlayerGameProjection[] = [
+    { phase: "night-actions", round: 1, deadline, role: "civilian" },
+    { phase: "night-actions", round: 1, deadline, role: "murderer", ...team, candidates: [target], ownSelection: null, confirmed: false },
+    { phase: "night-actions", round: 1, deadline, role: "doctor", ...alone, candidates: houses, ownSelection: "p2", confirmed: false },
+    { phase: "night-actions", round: 1, deadline, role: "sheriff", ...alone, candidates: [target, teammate], ownSelection: "p2", confirmed: false },
+  ];
+
+  it.each([null, "p2"])("gives every role the same Nattevagt outside the private slot (chosen: %s)", async (chosenPlayerId) => {
+    const views = await Promise.all(nightViews.map(async (game) => outsideSlot(await render(game, deadline - 9_000, { houses, chosenPlayerId }))));
+    expect(new Set(views).size).toBe(1);
+    expect(views[0]).toContain("Nattevagt");
+    expect(views[0]!.match(/data-candidate-id/g)).toHaveLength(3);
+    expect(views[0]).not.toMatch(/Lås|Borger|Morder|Læge|Sherif/);
+    const expired = await Promise.all(nightViews.map((game) => render(game, deadline, { houses, chosenPlayerId })));
+    expect(new Set(expired).size).toBe(1);
+  });
+
+  it("tells a special role in the slot when the chosen house has no effect", async () => {
+    expect(await render(nightViews[1]!, deadline - 1, { houses, chosenPlayerId: "p3" })).toContain("Morder: hus 3 tæller ikke");
+    expect(await render(nightViews[2]!, deadline - 1, { houses, chosenPlayerId: "p2" })).not.toContain("tæller ikke");
+  });
+
+  it("gives only the Sheriff other words after the night, in the same picture", async () => {
+    const own = await render({ phase: "night-result", round: 1, deadline, investigation: { player: target, role: "murderer" } }, deadline - 1);
+    const other = await render({ phase: "night-result", round: 1, deadline }, deadline - 1);
+    expect(own).toContain("Grace er Morder");
+    expect(other).toContain("Intet nyt");
+    expect(outsideSlot(own)).toBe(outsideSlot(other));
   });
 
   it("keeps the ballot usable after the local deadline, because the server closes voting", async () => {
@@ -73,6 +122,50 @@ describe("timed views at the deadline", () => {
     expect(markup).toContain("Grace");
     expect(markup).toContain("Lås stemme");
     expect(markup).not.toContain("disabled");
+  });
+});
+
+describe("the words in the night slot", () => {
+  type Night = Extract<PlayerGameProjection, { phase: "night-actions" }>;
+  const houses = Array.from({ length: 16 }, (_, i) => ({ id: `p${i + 1}`, displayName: `Prøvespiller Langnavn X${String(i + 1).padStart(2, "0")}`.slice(0, 24), photoVersion: null, number: i + 1 }));
+  /** members and targets are house numbers; the first member is this player. */
+  const words = async (members: number[], targets: (number | null)[], chosen = targets[0] ?? null, role: "murderer" | "doctor" = "murderer") => {
+    await loadApp();
+    const { nightWords } = await import("./NightSlot");
+    const at = (n: number) => houses[n - 1]!;
+    const game: Night = {
+      phase: "night-actions", round: 1, deadline: 1, role, teammates: members.slice(1).map(at), candidates: houses,
+      teamSelections: members.map((n, i) => ({ player: at(n), targetPlayerId: targets[i] ? at(targets[i]).id : null, confirmed: false })),
+      ownSelection: targets[0] ? at(targets[0]).id : null, confirmed: false,
+    };
+    return nightWords(game, { houses, chosenPlayerId: chosen ? at(chosen).id : null });
+  };
+
+  it("sums a team up in two lines that tell who is on it and whether it agrees", async () => {
+    expect((await words([2, 5, 9], [null, null, null])).lines).toEqual(["Dit hold: hus 2, 5, 9", "Vælg alle det samme hus."]);
+    expect((await words([2, 5, 9], [null, 4, 4])).lines[1]).toBe("2 af 3 har valgt hus 4.");
+    expect((await words([2, 5, 9], [4, 7, 7])).lines[1]).toBe("Uenige: hus 7, 4");
+    expect((await words([2, 5, 9], [4, 4, 4])).lines[1]).toBe("Enige: alle 3 på hus 4.");
+    expect(await words([2, 5, 9], [null, 4, 4], 5)).toEqual({ title: "Morder: hus 5 tæller ikke", lines: ["Dit hold: hus 2, 5, 9", "2 af 3 har valgt hus 4."] });
+  });
+
+  it("stays as short as a Civilian's slot for the largest teams and the longest names", async () => {
+    const { nightWords } = await import("./NightSlot");
+    const odd = [1, 3, 5, 7, 9, 11, 13, 15];
+    const all = Array.from({ length: 14 }, (_, i) => i + 1);
+    const cases = [
+      nightWords({ phase: "night-actions", round: 1, deadline: 1, role: "civilian" }, { houses, chosenPlayerId: "p1" }),
+      await words(odd, [2, 4, 6, 8, 10, 12, 14, 16]), await words(odd, odd.map(() => 16)), await words(odd, [null, ...odd.slice(1).map(() => 16)], 15),
+      await words(all, all.map((n) => 17 - n), 16, "doctor"), await words([14], [16]), await words([14], [null], 13),
+    ];
+    for (const { title, lines } of cases) {
+      expect(title.length).toBeLessThanOrEqual(26);
+      expect(lines).toHaveLength(2);
+      // 39 characters of mostly digits measure about 241 of the 267 pixels a 320 pixel phone has.
+      for (const line of lines) expect(line.length).toBeLessThanOrEqual(39);
+      expect(title + lines.join()).not.toContain("Langnavn");
+    }
+    expect(cases[4]!.lines[0]).toBe("Dit hold: hus 1–14");
   });
 });
 
@@ -95,27 +188,44 @@ describe("the choice list", () => {
     expect(markup.match(/data-photo="image"/g)).toHaveLength(1);
     expect(markup).toContain('data-receipt="none"');
     expect(markup).toContain("Du har ikke stemt");
-    expect(markup).not.toMatch(/Gemt|Lås stemme|aria-pressed="true"/);
+    expect(markup).not.toMatch(/Lås stemme|aria-pressed="true"/);
   });
 
   it("says saved only for what the server has acknowledged", async () => {
     const first = await render({ pending: "p2" });
     expect(first).toContain("Du har ikke stemt");
-    expect(first).not.toMatch(/Gemt|aria-pressed="true"/);
+    expect(first).not.toMatch(/data-receipt="saved"|aria-pressed="true"/);
     const change = await render({ saved: "p2", pending: "p3" });
     expect(change).toContain("Din stemme: Prøvespiller Langnavn 09");
     expect(change).toContain("Skifter til Prøvespiller Langnavn 10");
     expect(change).toContain('data-saved-id="p2"');
-    expect(change).not.toMatch(/Gemt|Lås stemme/);
+    expect(change).not.toMatch(/data-receipt="saved"|Lås stemme/);
   });
 
-  it("counts a saved vote whether or not it is locked", async () => {
+  it("lets a saved vote be locked, without filler about the deadline", async () => {
     const saved = await render({ saved: "p2" });
-    expect(saved).toContain("Gemt. Tæller, når tiden er gået.");
+    expect(saved).toContain('data-receipt="saved"');
     expect(saved).toContain("Lås stemme");
     const locked = await render({ saved: "p2", confirmed: true });
-    expect(locked).toContain("Låst. Tæller, når tiden er gået.");
+    expect(locked).toContain("Låst.");
+    expect(saved + locked).not.toContain("tiden er gået");
     expect(locked.match(/<button[^>]* disabled=""/g)).toHaveLength(3);
     expect(locked).not.toContain("Lås stemme");
+  });
+});
+
+describe("the figure picker", () => {
+  it("shows every colour with a name, marks the choice without relying on colour, and says when it is saving", async () => {
+    await loadApp();
+    const { AppearancePicker } = await import("./AppearancePicker");
+    const render = (pending: { figure: number; colour: "red" } | null) => renderToStaticMarkup(
+      <AppearancePicker saved={{ figure: 2, colour: null }} pending={pending} locked={false} onChange={() => {}} />,
+    );
+    const saved = render(null);
+    expect(saved.match(/class="swatch"/g)).toHaveLength(8);
+    expect(saved).toContain("Figur 3 af 16, Eget tøj");
+    expect(saved.match(/<svg/g)).toHaveLength(1);
+    expect(saved).not.toContain("Gemmer");
+    expect(render({ figure: 2, colour: "red" })).toMatch(/aria-label="Rød" aria-pressed="true".*Gemmer/);
   });
 });

@@ -177,3 +177,28 @@ During a game the shared screen shows a small harbour town:
 - **Photos:** the optional room photos from D-008 are also shown on the player's home,
   in public outcomes and in the phone list. An initial replaces a missing photo. The
   townspeople never get a player's face, and photo lifetime is unchanged.
+
+## D-012 — Nattevagt, chosen phase lengths and public appearance
+
+- **Date:** 2026-12-28
+- **Status:** Implemented in a draft candidate; not deployed; game, style and physical
+  acceptance pending
+
+- **Nattevagt:** every living player chooses one house at night with one tap, from the same
+  list in join order, including their own house. The list is not filtered by role, because
+  a filtered list, an extra button or an idle phone would show the role to a neighbour. A
+  house that a special role may not target is accepted, has no effect and clears that
+  player's earlier target. Only the private slot says so. The slot
+  has a fixed size. It names teammates and their choices by house number, because full
+  names made only some roles scroll. The compared regular phone cases used the same
+  controls for each role, and the checked 16-seat cases showed no role-specific scrolling.
+  Reading differences and physical acceptance remain open. This replaces the night part of
+  the choice list in D-011 and night confirmation in D-010. Team consensus is unchanged.
+- **Phase lengths:** the host may set night (15–120 s), discussion (60–900 s, or manual) and
+  voting (15–120 s) before the game starts. The defaults are 30 s, manual and 30 s. The
+  server owns every deadline, and no private action shortens a phase. This replaces the
+  fixed night and voting lengths in D-010. The three 6-second phases stay fixed.
+- **Appearance:** a player may choose one of 16 drawn figures and one of 7 clothing colours,
+  or keep the figure's own clothes, until the game starts. It is public, belongs to the
+  player's existing identity and never affects movement, sound or rules. It is not a
+  profile and disappears with the room. Photos stay optional under D-008.

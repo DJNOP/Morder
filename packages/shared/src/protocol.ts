@@ -15,6 +15,34 @@ export const MORNING_DURATION_MS = 6_000;
 export const VOTING_DURATION_MS = 30_000;
 export const VOTE_RESULT_DURATION_MS = 6_000;
 
+/** The three phases the host may time. `discussion: null` means the host ends the discussion. Whole seconds. */
+export interface PhaseSeconds { night: number; discussion: number | null; voting: number; }
+export const DEFAULT_PHASE_SECONDS: PhaseSeconds = {
+  night: NIGHT_ACTION_DURATION_MS / 1000,
+  discussion: null,
+  voting: VOTING_DURATION_MS / 1000,
+};
+export const PHASE_SECONDS_LIMITS = {
+  night: { min: 15, max: 120 },
+  discussion: { min: 60, max: 900 },
+  voting: { min: 15, max: 120 },
+} as const satisfies Record<keyof PhaseSeconds, { min: number; max: number }>;
+
+/** The drawn townspeople. A figure is an index below this count. */
+export const FIGURE_COUNT = 16;
+export const CLOTHING_COLOURS = {
+  blue: "#33608f",
+  teal: "#2f7672",
+  green: "#4f7a3a",
+  yellow: "#d19a2c",
+  red: "#a8322f",
+  plum: "#74406a",
+  cream: "#d8c7a0",
+} as const;
+export type ClothingColour = keyof typeof CLOTHING_COLOURS;
+/** Public. `colour: null` keeps the clothes the figure was drawn in. */
+export interface PlayerAppearance { figure: number; colour: ClothingColour | null; }
+
 export const GAME_ROLES = {
   civilian: "civilian",
   murderer: "murderer",
@@ -51,6 +79,7 @@ export interface PublicPlayerIdentity {
 export interface PublicLobbyPlayer extends PublicPlayerIdentity {
   connectionState: PlayerConnectionState;
   lifeState: PlayerLifeState;
+  appearance: PlayerAppearance;
 }
 
 export interface RoleSetupProjection {
@@ -76,7 +105,7 @@ export type PublicGameProjection =
   | { phase: "night-actions"; round: number; deadline: number }
   | { phase: "night-result"; round: number; deadline: number }
   | { phase: "morning"; round: number; deadline: number; outcome: PublicOutcome }
-  | { phase: "discussion"; round: number }
+  | { phase: "discussion"; round: number; deadline?: number }
   | { phase: "voting"; round: number; deadline: number }
   | { phase: "vote-result"; round: number; deadline: number; outcome: PublicOutcome }
   | { phase: "result"; round: number; winner: WinnerSide; reveal: FinalRoleReveal[] };
@@ -85,6 +114,7 @@ export interface PublicLobbyProjection {
   roomCode: string;
   roomStatus: RoomStatus;
   players: PublicLobbyPlayer[];
+  phaseSeconds: PhaseSeconds;
   roleSetup: RoleSetupProjection | null;
   game: PublicGameProjection | null;
 }
@@ -92,6 +122,7 @@ export interface PublicLobbyProjection {
 export interface PrivatePlayerIdentity extends PublicPlayerIdentity {
   connectionState: PlayerConnectionState;
   lifeState: PlayerLifeState;
+  appearance: PlayerAppearance;
 }
 
 export interface TeamSelectionProjection {
@@ -121,7 +152,7 @@ export type PlayerGameProjection =
   | { phase: "night-result"; round: number; deadline: number; investigation: InvestigationResultProjection }
   | { phase: "night-result"; round: number; deadline: number }
   | { phase: "morning"; round: number; deadline: number; outcome: PublicOutcome }
-  | { phase: "discussion"; round: number }
+  | { phase: "discussion"; round: number; deadline?: number }
   | {
       phase: "voting";
       round: number;
@@ -134,11 +165,26 @@ export type PlayerGameProjection =
   | { phase: "eliminated"; publicPhase: PublicGamePhase; round: number }
   | { phase: "result"; round: number; winner: WinnerSide };
 
+/** The number is the public join order, so a house keeps it all game, whoever is eliminated. */
+export interface NightWatchHouse extends PublicPlayerIdentity {
+  number: number;
+}
+
+/**
+ * The Nattevagt every living player has during night actions: the same houses in the same
+ * public order for everybody, and only this player's own choice.
+ */
+export interface NightWatchProjection {
+  houses: NightWatchHouse[];
+  chosenPlayerId: string | null;
+}
+
 export interface PrivatePlayerState {
   roomCode: string;
   roomStatus: RoomStatus;
   self: PrivatePlayerIdentity;
   game: PlayerGameProjection | null;
+  nightWatch: NightWatchProjection | null;
 }
 export interface PlayerSession extends PrivatePlayerState { reconnectToken: string; }
 
@@ -149,6 +195,8 @@ export interface PlayerPhotoUploadRequest {
   data: ArrayBuffer | Uint8Array;
 }
 export interface ConfigureRolesRequest { counts: RoleCounts; }
+export interface ConfigurePhaseSecondsRequest { phaseSeconds: PhaseSeconds; }
+export interface SetAppearanceRequest { appearance: PlayerAppearance; }
 export interface SelectTargetRequest { targetPlayerId: string; }
 export interface ProtocolError<Code extends string> { code: Code; message: string; }
 
@@ -163,7 +211,8 @@ export type PlayerPhotoUploadErrorCode =
   | "invalid_photo_data" | "photo_too_large";
 export type GameCommandErrorCode =
   | "not_authorized" | "room_not_found" | "roster_not_locked" | "game_already_started"
-  | "game_not_started" | "invalid_role_configuration" | "invalid_phase" | "not_joined"
+  | "game_not_started" | "invalid_role_configuration" | "invalid_phase_seconds"
+  | "invalid_appearance" | "invalid_phase" | "not_joined"
   | "player_eliminated" | "action_not_available" | "invalid_target"
   | "selection_confirmed" | "selection_required";
 
@@ -183,12 +232,16 @@ export const HOST_CREATE_ROOM_EVENT = "host:create-room" as const;
 export const HOST_GET_NETWORK_ADDRESSES_EVENT = "host:get-network-addresses" as const;
 export const HOST_LOCK_ROOM_EVENT = "host:lock-room" as const;
 export const HOST_CONFIGURE_ROLES_EVENT = "host:configure-roles" as const;
+export const HOST_CONFIGURE_PHASE_SECONDS_EVENT = "host:configure-phase-seconds" as const;
 export const HOST_START_GAME_EVENT = "host:start-game" as const;
 export const HOST_START_VOTING_EVENT = "host:start-voting" as const;
 export const HOST_LOBBY_STATE_EVENT = "host:lobby-state" as const;
 export const PLAYER_JOIN_ROOM_EVENT = "player:join-room" as const;
 export const PLAYER_PHOTO_UPLOAD_EVENT = "player:upload-photo" as const;
 export const PLAYER_RECONNECT_EVENT = "player:reconnect" as const;
+export const PLAYER_SET_APPEARANCE_EVENT = "player:set-appearance" as const;
+/** The Nattevagt choice. Role actions follow from it on the server; the events below remain for voting. */
+export const PLAYER_CHOOSE_HOUSE_EVENT = "player:choose-house" as const;
 export const PLAYER_SELECT_TARGET_EVENT = "player:select-target" as const;
 export const PLAYER_CONFIRM_SELECTION_EVENT = "player:confirm-selection" as const;
 export const PLAYER_STATE_EVENT = "player:state" as const;
@@ -200,11 +253,14 @@ export interface ClientToServerEvents {
   [HOST_GET_NETWORK_ADDRESSES_EVENT]: (acknowledge: Acknowledge<HostNetworkAddressesResult>) => void;
   [HOST_LOCK_ROOM_EVENT]: (acknowledge: Acknowledge<LockRoomResult>) => void;
   [HOST_CONFIGURE_ROLES_EVENT]: (request: ConfigureRolesRequest, acknowledge: Acknowledge<HostGameCommandResult>) => void;
+  [HOST_CONFIGURE_PHASE_SECONDS_EVENT]: (request: ConfigurePhaseSecondsRequest, acknowledge: Acknowledge<HostGameCommandResult>) => void;
   [HOST_START_GAME_EVENT]: (acknowledge: Acknowledge<HostGameCommandResult>) => void;
   [HOST_START_VOTING_EVENT]: (acknowledge: Acknowledge<HostGameCommandResult>) => void;
   [PLAYER_JOIN_ROOM_EVENT]: (request: JoinRoomRequest, acknowledge: Acknowledge<JoinRoomResult>) => void;
   [PLAYER_RECONNECT_EVENT]: (request: ReconnectPlayerRequest, acknowledge: Acknowledge<ReconnectPlayerResult>) => void;
   [PLAYER_PHOTO_UPLOAD_EVENT]: (request: PlayerPhotoUploadRequest, acknowledge: Acknowledge<PlayerPhotoUploadResult>) => void;
+  [PLAYER_SET_APPEARANCE_EVENT]: (request: SetAppearanceRequest, acknowledge: Acknowledge<PlayerGameCommandResult>) => void;
+  [PLAYER_CHOOSE_HOUSE_EVENT]: (request: SelectTargetRequest, acknowledge: Acknowledge<PlayerGameCommandResult>) => void;
   [PLAYER_SELECT_TARGET_EVENT]: (request: SelectTargetRequest, acknowledge: Acknowledge<PlayerGameCommandResult>) => void;
   [PLAYER_CONFIRM_SELECTION_EVENT]: (acknowledge: Acknowledge<PlayerGameCommandResult>) => void;
 }
@@ -243,5 +299,18 @@ export const isConfigureRolesRequest = (value: unknown): value is ConfigureRoles
   hasExactKeys(value.counts, ["civilian", "murderer", "doctor", "sheriff"]) &&
   isNonNegativeInteger(value.counts.civilian) && isNonNegativeInteger(value.counts.murderer) &&
   isNonNegativeInteger(value.counts.doctor) && isNonNegativeInteger(value.counts.sheriff);
+const isWithin = (value: unknown, { min, max }: { min: number; max: number }) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
+export const isConfigurePhaseSecondsRequest = (value: unknown): value is ConfigurePhaseSecondsRequest =>
+  isRecord(value) && hasExactKeys(value, ["phaseSeconds"]) && isRecord(value.phaseSeconds) &&
+  hasExactKeys(value.phaseSeconds, ["night", "discussion", "voting"]) &&
+  isWithin(value.phaseSeconds.night, PHASE_SECONDS_LIMITS.night) &&
+  (value.phaseSeconds.discussion === null || isWithin(value.phaseSeconds.discussion, PHASE_SECONDS_LIMITS.discussion)) &&
+  isWithin(value.phaseSeconds.voting, PHASE_SECONDS_LIMITS.voting);
+export const isSetAppearanceRequest = (value: unknown): value is SetAppearanceRequest =>
+  isRecord(value) && hasExactKeys(value, ["appearance"]) && isRecord(value.appearance) &&
+  hasExactKeys(value.appearance, ["figure", "colour"]) &&
+  isWithin(value.appearance.figure, { min: 0, max: FIGURE_COUNT - 1 }) &&
+  (value.appearance.colour === null || (typeof value.appearance.colour === "string" && Object.hasOwn(CLOTHING_COLOURS, value.appearance.colour)));
 export const isSelectTargetRequest = (value: unknown): value is SelectTargetRequest =>
   isRecord(value) && hasExactKeys(value, ["targetPlayerId"]) && typeof value.targetPlayerId === "string" && value.targetPlayerId.length > 0 && value.targetPlayerId.length <= 128;

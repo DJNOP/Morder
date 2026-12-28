@@ -40,7 +40,7 @@ button:disabled {
 .host-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   gap: 2rem;
   padding: clamp(1.25rem, 3vw, 3rem);
   background:
@@ -183,13 +183,6 @@ h1 {
   display: block;
   width: 100%;
   height: 100%;
-}
-
-.qr-caption {
-  margin-bottom: 1.25rem;
-  color: #9fa39e !important;
-  font-size: 0.8rem;
-  text-align: center;
 }
 
 .network-message {
@@ -415,8 +408,63 @@ select {
 }
 
 .role-control button {
-  min-width: 2.6rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0.5rem;
+}
+
+.phase-settings {
+  margin: 1.25rem 0;
+  border: 1px solid #3a3c42;
+  border-radius: 0.75rem;
+  padding: 0 1rem;
+}
+
+.phase-settings summary {
+  min-height: 2.75rem;
+  padding: 0.8rem 0;
+  cursor: pointer;
+}
+
+.phase-settings summary span {
+  margin-left: 0.6rem;
+  color: #bdb7a9;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.phase-settings small {
+  display: block;
+  margin-top: 0.2rem;
+  color: #a9aaa5;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.phase-switch {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.75rem 0;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.phase-switch input {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: #e7d9b8;
+}
+
+.role-control > .phase-name {
+  display: block;
+}
+
+.role-control .phase-value {
+  min-width: 5.2rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .role-control span {
@@ -425,7 +473,6 @@ select {
   font-weight: 850;
 }
 
-.role-total,
 .valid {
   margin: 1rem 0;
   color: #bdb7a9;
@@ -438,11 +485,6 @@ select {
 .error {
   margin: 1rem 0 0;
   color: #ff8993;
-}
-
-footer {
-  color: #777b78;
-  font-size: 0.75rem;
 }
 
 @media (max-width: 780px) {
@@ -566,15 +608,6 @@ footer {
   white-space: nowrap;
 }
 
-.town-middle {
-  position: absolute;
-  top: 39%;
-  left: 50%;
-  display: grid;
-  justify-items: center;
-  transform: translateX(-50%);
-}
-
 .notice {
   display: grid;
   justify-items: center;
@@ -627,42 +660,64 @@ footer {
   line-height: 1;
 }
 
+/* One quiet caption in the corner of the sky. The square, the people and the sun stay free. */
 .town .notice {
-  gap: 0.75cqw;
-  border: 0.08cqw solid rgb(217 171 92 / 55%);
+  position: absolute;
+  top: 1.6%;
+  left: 1.2%;
+  display: flex;
+  max-width: 54%;
+  align-items: center;
+  gap: 1.1cqw;
+  border: 0.08cqw solid rgb(217 171 92 / 45%);
   border-radius: 0.6cqw;
-  padding: 1.25cqw 0.9cqw 1.4cqw;
-  background: var(--ink);
+  padding: 0.55cqw 1.1cqw 0.65cqw;
+  background: rgb(24 23 40 / 84%);
+  text-align: left;
 }
 
 .town .notice h1 {
-  font-size: 2.55cqw;
+  font-size: 2.05cqw;
   letter-spacing: -0.01em;
+  line-height: 1.12;
 }
 
 .town .notice p {
-  font-size: 1.35cqw;
+  color: #e6dcc8;
+  font-size: 1.3cqw;
   line-height: 1.25;
 }
 
 .town .notice .notice-round {
+  flex: none;
+  max-width: 8.5cqw;
+  color: #e9c98d;
   font-size: 1.2cqw;
 }
 
 .town .notice-time {
-  font-size: 5.4cqw;
+  flex: none;
+  min-width: 4.6cqw;
+  font-size: 2.9cqw;
+  text-align: right;
 }
 
 .town .notice-photo {
-  width: min(11.5cqw, 88%);
-  border-width: 0.28cqw;
-  font-size: 7cqw;
+  flex: none;
+  width: 4.4cqw;
+  border-width: 0.18cqw;
+  font-size: 2.6cqw;
 }
 
 .town .notice button {
-  min-height: max(44px, 2.9cqw);
-  padding: 0 1.2cqw;
-  font-size: max(15px, 1.4cqw);
+  flex: none;
+  min-height: max(44px, 2.7cqw);
+  padding: 0 1.1cqw;
+  font-size: max(15px, 1.3cqw);
+}
+
+.town .notice .error {
+  color: #ffb0b7;
 }
 
 .sound-button {
