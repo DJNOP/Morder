@@ -1,4 +1,4 @@
-import { MORNING_DURATION_MS, VOTING_DURATION_MS, type PublicLobbyProjection, type PublicOutcome } from "@morder/shared";
+import { MORNING_DURATION_MS, type PublicLobbyProjection, type PublicOutcome } from "@morder/shared";
 
 /**
  * The public moment the shared screen shows. Built from PublicLobbyProjection only:
@@ -46,7 +46,7 @@ export const momentFrom = (lobby: PublicLobbyProjection, previous?: Moment, elap
   } else if ((game.phase === "discussion" || game.phase === "voting") && previous?.round === game.round && ["morning", "discussion", "voting"].includes(previous.kind)) {
     ({ outcome, focus, morningEnds } = previous);
     if (game.phase === "voting") {
-      day = morningEnds == null ? previous.day + elapsed : DAY_START.discussion + Math.max(0, (game.deadline - VOTING_DURATION_MS - morningEnds) / 1000);
+      day = morningEnds == null ? previous.day + elapsed : DAY_START.discussion + Math.max(0, (game.deadline - lobby.phaseSeconds.voting * 1000 - morningEnds) / 1000);
     }
   }
   if (previous?.key === key) ({ day, morningEnds } = previous);

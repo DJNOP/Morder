@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useReducer, useState } from "react";
 import {
+  HOST_CONFIGURE_PHASE_SECONDS_EVENT,
   HOST_CONFIGURE_ROLES_EVENT,
   HOST_CREATE_ROOM_EVENT,
   HOST_GET_NETWORK_ADDRESSES_EVENT,
@@ -13,9 +14,11 @@ import {
   type PublicLobbyPlayer,
   type PublicLobbyProjection,
   type RoleCounts,
+  type RoleSetupProjection,
 } from "@morder/shared";
 import { JoinQrCode } from "./JoinQrCode";
 import { PhaseNotice, roleNames } from "./PhaseNotice";
+import { PhaseSettings } from "./PhaseSettings";
 import { PlayerPortrait } from "./PlayerPortrait";
 import { hostSocket, serverUrl } from "./socket";
 import { MAX_HOMES } from "./village/moment";
@@ -24,11 +27,15 @@ import { Village } from "./village/Village";
 type ConnectionState = "connecting" | "connected" | "disconnected" | "error";
 
 const roleLabels: Record<keyof RoleCounts, string> = {
-  civilian: "Civilians",
-  murderer: "Murderers",
-  doctor: "Doctors",
-  sheriff: "Sheriffs",
+  civilian: "Borgere",
+  murderer: "Mordere",
+  doctor: "Læger",
+  sheriff: "Sheriffer",
 };
+const roleAdvice = ({ counts, totalAssigned, playerCount, valid }: RoleSetupProjection) =>
+  valid ? "Rollerne går op."
+    : totalAssigned !== playerCount ? `Fordel præcis ${playerCount} roller.`
+      : counts.murderer < 1 ? "Der skal være mindst én morder." : "Der kan ikke være flere mordere end andre spillere.";
 
 const copyText = async (value: string) => {
   if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable.");
@@ -46,14 +53,14 @@ const useCountdown = (deadline?: number) => {
   return deadline == null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 };
 
-const PlayerCard = ({ player, roomCode, danish = false }: { player: PublicLobbyPlayer; roomCode: string; danish?: boolean }) => (
+const PlayerCard = ({ player, roomCode }: { player: PublicLobbyPlayer; roomCode: string }) => (
   <li className={`player player--${player.connectionState} player--${player.lifeState}`}>
     <div className="player-photo">
-      <PlayerPortrait player={player} roomCode={roomCode} alt={`${player.displayName}'s photo`} />
+      <PlayerPortrait player={player} roomCode={roomCode} alt={`Foto af ${player.displayName}`} />
     </div>
     <div className="player-details">
       <strong>{player.displayName}</strong>
-      <span><i className="player-dot" aria-hidden="true" />{danish ? (player.connectionState === "connected" ? "Forbundet" : "Mistet forbindelse") : player.connectionState}</span>
+      <span><i className="player-dot" aria-hidden="true" />{player.connectionState === "connected" ? "Forbundet" : "Mistet forbindelse"}</span>
       {player.lifeState === "eliminated" ? <em>Ude</em> : null}
     </div>
   </li>
@@ -79,7 +86,7 @@ export const GameView = (props: {
             <div><p className="section-label">I live</p><h2>Spillere</h2></div>
             <strong>{lobby.players.filter((player) => player.lifeState === "alive").length}</strong>
           </div>
-          <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} danish />)}</ul>
+          <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} />)}</ul>
           {game.phase === "result" ? (
             <div className="role-reveal">
               <h3>Roller</h3>
@@ -97,7 +104,7 @@ export const GameView = (props: {
 
 export const App = () => {
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
-  const [connectionMessage, setConnectionMessage] = useState("Connecting to the room server…");
+  const [connectionMessage, setConnectionMessage] = useState("Forbinder …");
   const [lobby, setLobby] = useState<PublicLobbyProjection>();
   const [isCreating, setIsCreating] = useState(false);
   const [networkAddresses, setNetworkAddresses] = useState<LocalNetworkAddress[] | null>(null);
@@ -114,9 +121,9 @@ export const App = () => {
       setNetworkAddresses(addresses);
       setSelectedAddress((current) => addresses.some((candidate) => candidate.address === current) ? current : addresses[0]?.address ?? window.location.hostname);
     });
-    const onConnect = () => { setConnectionState("connected"); setConnectionMessage("Connected to the room server"); readNetworkAddresses(); };
-    const onDisconnect = () => { setConnectionState("disconnected"); setConnectionMessage("Disconnected — this room has closed"); setLobby(undefined); setBusy(false); };
-    const onConnectError = (nextError: Error) => { setConnectionState("error"); setConnectionMessage(`Server unavailable: ${nextError.message}`); };
+    const onConnect = () => { setConnectionState("connected"); setConnectionMessage("Forbundet"); readNetworkAddresses(); };
+    const onDisconnect = () => { setConnectionState("disconnected"); setConnectionMessage("Forbindelsen er væk. Rummet er lukket."); setLobby(undefined); setBusy(false); };
+    const onConnectError = (nextError: Error) => { setConnectionState("error"); setConnectionMessage(`Serveren svarer ikke: ${nextError.message}`); };
     const onLobbyState = (nextLobby: PublicLobbyProjection) => { setLobby(nextLobby); setIsCreating(false); setBusy(false); setError(""); };
     hostSocket.on("connect", onConnect);
     hostSocket.on("disconnect", onDisconnect);
@@ -133,13 +140,14 @@ export const App = () => {
     };
   }, []);
 
-  const runHostCommand = (emit: (done: (result: { ok: boolean; lobby?: PublicLobbyProjection; error?: { message: string } }) => void) => void) => {
+  const runHostCommand = (emit: (done: (result: { ok: boolean; lobby?: PublicLobbyProjection; error?: { code: string } }) => void) => void) => {
     setBusy(true);
     setError("");
     emit((result) => {
       setBusy(false);
       if (result.ok && result.lobby) setLobby(result.lobby);
-      else setError(result.error?.message ?? "The host command failed.");
+      // A timed discussion can open the vote just as the host presses the button. That is not an error.
+      else if (result.error?.code !== "invalid_phase") setError("Det lykkedes ikke. Prøv igen.");
     });
   };
   const joinAddress = selectedAddress || window.location.hostname;
@@ -157,65 +165,62 @@ export const App = () => {
   }
 
   return (
-    <main className="host-shell">
+    <main className="host-shell" lang="da">
       <header className="host-header">
-        <div><p className="eyebrow">Morder · initial ruleset</p><h1>Shared room</h1></div>
+        <div><p className="eyebrow">Morder</p><h1>{lobby?.roomStatus === "locked" ? "Gør spillet klar" : "Saml spillerne"}</h1></div>
         <div className={`connection connection--${connectionState}`} role="status" aria-live="polite"><span aria-hidden="true" />{connectionMessage}</div>
       </header>
 
       {!lobby ? (
         <section className="start-card">
-          <p>Create an ephemeral room, then open the player link on phones using the same local network.</p>
+          <p>Opret et rum. Spillerne scanner koden med telefonen på samme wi-fi.</p>
           <button type="button" onClick={() => {
             setIsCreating(true); setError("");
-            hostSocket.emit(HOST_CREATE_ROOM_EVENT, (result) => { setIsCreating(false); result.ok ? setLobby(result.lobby) : setError(result.error.message); });
-          }} disabled={connectionState !== "connected" || isCreating}>{isCreating ? "Creating room…" : "Create room"}</button>
+            hostSocket.emit(HOST_CREATE_ROOM_EVENT, (result) => { setIsCreating(false); result.ok ? setLobby(result.lobby) : setError("Rummet kunne ikke oprettes. Prøv igen."); });
+          }} disabled={connectionState !== "connected" || isCreating}>{isCreating ? "Opretter …" : "Opret rum"}</button>
           {error ? <p className="error" role="alert">{error}</p> : null}
         </section>
       ) : (
         <div className="lobby-layout">
-          <section className="join-card" aria-label="Room joining information">
-            <p className="section-label">Room code</p><strong className="room-code">{lobby.roomCode}</strong>
+          <section className="join-card" aria-label={lobby.roomStatus === "open" ? "Deltag i rummet" : "Opsætning"}>
+            <p className="section-label">Rumkode</p><strong className="room-code">{lobby.roomCode}</strong>
             {lobby.roomStatus === "open" ? (
               <>
-                <p>Scan to join, open the link, or enter the room code manually.</p>
-                {networkAddresses === null ? <p>Finding this computer on the local network…</p> : (
+                <p>Scan koden, og skriv dit navn.</p>
+                {networkAddresses === null ? <p>Finder computeren på netværket …</p> : (
                   <>
                     <JoinQrCode joinUrl={joinUrl} roomCode={lobby.roomCode} />
-                    <p className="qr-caption">Generated locally from the public player link only.</p>
-                    {networkAddresses.length > 1 ? <label>Local network address<select value={selectedAddress} onChange={(event) => { setSelectedAddress(event.target.value); setCopyStatus(""); }}>{networkAddresses.map((candidate) => <option key={candidate.address} value={candidate.address}>{candidate.address}{candidate.isPrivate ? " — private network" : " — other"}</option>)}</select></label> : null}
-                    <label>Player join URL<div className="copy-row"><input value={joinUrl} readOnly onFocus={(event) => event.currentTarget.select()} /><button type="button" onClick={() => void copyText(joinUrl).then(() => setCopyStatus("Copied")).catch(() => setCopyStatus("Select and copy the link"))}>Copy</button></div></label>
+                    {networkAddresses.length > 1 ? <label>Netværksadresse<select value={selectedAddress} onChange={(event) => { setSelectedAddress(event.target.value); setCopyStatus(""); }}>{networkAddresses.map((candidate) => <option key={candidate.address} value={candidate.address}>{candidate.address}{candidate.isPrivate ? " (hjemmenetværk)" : " (andet)"}</option>)}</select></label> : null}
+                    <label>Link til spillere<div className="copy-row"><input value={joinUrl} readOnly onFocus={(event) => event.currentTarget.select()} /><button type="button" onClick={() => void copyText(joinUrl).then(() => setCopyStatus("Kopieret")).catch(() => setCopyStatus("Markér og kopiér linket"))}>Kopiér</button></div></label>
                     <span className="copy-status">{copyStatus}</span>
-                    <p className={usesLoopback ? "warning" : "network-note"}>{usesLoopback ? "This loopback link works only on this computer." : "Keep the host and phones on the same trusted local network."}</p>
+                    <p className={usesLoopback ? "warning" : "network-note"}>{usesLoopback ? "Linket virker kun på denne computer." : "Telefonerne skal være på samme wi-fi."}</p>
                   </>
                 )}
               </>
             ) : lobby.roleSetup ? (
               <div className="role-setup">
-                <p className="section-label">Role setup</p>
-                <h2>Configure the game</h2>
+                <h2>Roller</h2>
                 {Object.keys(roleLabels).map((key) => {
                   const role = key as keyof RoleCounts;
-                  return <div className="role-control" key={role}><strong>{roleLabels[role]}</strong><div><button type="button" aria-label={`Remove ${roleLabels[role]}`} onClick={() => configureRole(role, -1)} disabled={busy || lobby.roleSetup!.counts[role] === 0}>−</button><span>{lobby.roleSetup!.counts[role]}</span><button type="button" aria-label={`Add ${roleLabels[role]}`} onClick={() => configureRole(role, 1)} disabled={busy}>+</button></div></div>;
+                  return <div className="role-control" key={role}><strong>{roleLabels[role]}</strong><div><button type="button" aria-label={`${roleLabels[role]}: færre`} onClick={() => configureRole(role, -1)} disabled={busy || lobby.roleSetup!.counts[role] === 0}>−</button><span>{lobby.roleSetup!.counts[role]}</span><button type="button" aria-label={`${roleLabels[role]}: flere`} onClick={() => configureRole(role, 1)} disabled={busy}>+</button></div></div>;
                 })}
-                <p className="role-total">Assigned {lobby.roleSetup.totalAssigned} of {lobby.roleSetup.playerCount}</p>
-                <p className={lobby.roleSetup.valid ? "valid" : "error"}>{lobby.roleSetup.message}</p>
-                <button type="button" className="lock-button" disabled={!lobby.roleSetup.valid || busy} onClick={() => runHostCommand((done) => hostSocket.emit(HOST_START_GAME_EVENT, done))}>{busy ? "Starting…" : "Start game"}</button>
+                <p className={lobby.roleSetup.valid ? "valid" : "error"}>{roleAdvice(lobby.roleSetup)} {lobby.roleSetup.totalAssigned} af {lobby.roleSetup.playerCount} er fordelt.</p>
+                <PhaseSettings value={lobby.phaseSeconds} busy={busy} onChange={(phaseSeconds) => runHostCommand((done) => hostSocket.emit(HOST_CONFIGURE_PHASE_SECONDS_EVENT, { phaseSeconds }, done))} />
+                <button type="button" className="lock-button" disabled={!lobby.roleSetup.valid || busy} onClick={() => runHostCommand((done) => hostSocket.emit(HOST_START_GAME_EVENT, done))}>Start spillet</button>
                 {error ? <p className="error" role="alert">{error}</p> : null}
               </div>
             ) : null}
           </section>
 
           <section className="players-card" aria-labelledby="players-heading">
-            <div className="players-heading"><div><p className="section-label">Live lobby</p><h2 id="players-heading">Joined players</h2></div><strong>{lobby.players.length}</strong></div>
-            {lobby.players.length === 0 ? <p className="empty-state">Waiting for the first player…</p> : <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} />)}</ul>}
+            <div className="players-heading"><div><h2 id="players-heading">Spillere</h2></div><strong>{lobby.players.length}</strong></div>
+            {lobby.players.length === 0 ? <p className="empty-state">Venter på den første spiller …</p> : <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} />)}</ul>}
             {lobby.roomStatus === "open" ? (
-              <div className="roster-controls"><p>Photos are encouraged but optional. Locking fixes this roster.{lobby.players.length < MIN_PLAYERS_TO_LOCK ? ` At least ${MIN_PLAYERS_TO_LOCK} players are needed.` : ""}</p><button type="button" className="lock-button" onClick={() => runHostCommand((done) => hostSocket.emit(HOST_LOCK_ROOM_EVENT, done))} disabled={busy || lobby.players.length < MIN_PLAYERS_TO_LOCK}>{busy ? "Locking…" : "Lock roster"}</button>{error ? <p className="error">{error}</p> : null}</div>
-            ) : <div className="roster-locked-status">Roster locked · configure roles to continue</div>}
+              <div className="roster-controls"><p>{lobby.players.length < MIN_PLAYERS_TO_LOCK ? `I skal være mindst ${MIN_PLAYERS_TO_LOCK}.` : "Når I låser, kan der ikke komme flere med."}</p><button type="button" className="lock-button" onClick={() => runHostCommand((done) => hostSocket.emit(HOST_LOCK_ROOM_EVENT, done))} disabled={busy || lobby.players.length < MIN_PLAYERS_TO_LOCK}>Alle er med</button>{error ? <p className="error">{error}</p> : null}</div>
+            ) : <div className="roster-locked-status">Holdet er låst. Vælg roller og tider.</div>}
           </section>
         </div>
       )}
-      <footer>Room server: {serverUrl}</footer>
     </main>
   );
 };

@@ -30,7 +30,8 @@ interface Stride { from: number; to: number; x: number; y: number; yaw: number; 
 interface FootState { x: number; y: number; yaw: number; lift: number; heel: number; planted: boolean }
 interface Plan { start: [FootState, FootState]; strides: [Stride[], Stride[]]; facing: number; y0: number; y1: number; h: number }
 
-const bodySize = (plan: Plan, y: number) => plan.h * mix(0.355, 0.56, clamp((y - plan.y0) / (plan.y1 - plan.y0), -0.1, 1.15));
+/** 0.86 of the nearby door on the threshold, and only as much larger outside as the ground comes closer. */
+const bodySize = (plan: Plan, y: number) => plan.h * mix(0.335, 0.346, clamp((y - plan.y0) / (plan.y1 - plan.y0), -0.1, 1.15));
 
 export const planWalk = (place: Place, reaction: Reaction | null): Plan => {
   const { seat, door, spot, side, h, ground } = place;
@@ -152,9 +153,9 @@ export const poseFigure = (place: Place, moment: Moment, t: number, reaction: Re
   const rx = root.x + (feet[0].x - feet[1].x) * 0.3 * favour;
   const ry = root.y + (feet[0].y - feet[1].y) * 0.3 * favour;
 
-  // Gaze: eyes and head first, chest a moment later.
+  // Gaze: the head leads, chest and hips follow a moment later and carry most of the turn.
   const toMiddle = -place.side;
-  const look = (clock: number) => wander(seat, 30, clock, 3.4, 0.42, (k) => {
+  const look = (clock: number) => wander(seat, 30, clock, 4.6, 0.62, (k) => {
     const v = vary(seat * 13 + k, 31);
     return v < 0.42 ? toMiddle * (0.35 + 0.4 * vary(seat + k, 32)) : v < 0.62 ? 0.1 : v < 0.82 ? 0.75 : -0.75;
   });
@@ -162,7 +163,7 @@ export const poseFigure = (place: Place, moment: Moment, t: number, reaction: Re
   const notices = reaction?.kind === "shock" || reaction?.kind === "wonder";
   const attention = notices ? held(r + 0.18, 0.3, 2.3 + 1.8 * vary(seat, 33), 0.8) : 0;
   const headLook = mix(look(c) * settled, sourceLook, attention);
-  const chestLook = mix(look(c - 0.28) * settled, sourceLook, notices ? held(r - 0.06, 0.45, 2.1 + 1.5 * vary(seat, 33), 0.9) : 0);
+  const chestLook = mix(look(c - 0.34) * settled, sourceLook, notices ? held(r - 0.06, 0.45, 2.1 + 1.5 * vary(seat, 33), 0.9) : 0);
 
   const fall = reaction?.kind === "fall" ? ease((r - 0.35) / 1.3) : 0;
   const sigh = reaction?.kind === "relief" ? held(r, 0.55, 0.12, 0.75) * force : 0;
@@ -170,7 +171,7 @@ export const poseFigure = (place: Place, moment: Moment, t: number, reaction: Re
   const shrug = reaction?.kind === "wonder" ? held(r, 0.28, 0.35 + 0.4 * vary(seat, 34), 0.5) * force : 0;
   const gasp = reaction?.kind === "fall" ? jolt(r, 0.22) : recoil;
 
-  const yaw = root.yaw - chestLook * 0.12;
+  const yaw = root.yaw - chestLook * 0.2;
   const F = forward(yaw);
   const N = across(yaw);
   const ground = (f: FootState): P3 => [(f.x - rx) / s, 0, (f.y - ry) / (s * TILT)];
@@ -178,7 +179,7 @@ export const poseFigure = (place: Place, moment: Moment, t: number, reaction: Re
   const swing = clamp((ahead[0]! - ahead[1]!) * 1.15, -0.55, 0.55) * (1 - settled);
   // Hips follow the forward foot, the chest turns against them.
   const hipYaw = yaw + swing * 0.35;
-  const chestYaw = yaw - swing * 0.6 - chestLook * 0.3 * settled;
+  const chestYaw = yaw - swing * 0.6 - chestLook * 0.36 * settled;
   const project = (q: P3): P2 => [rx + s * q[0], ry - s * q[1] + s * TILT * q[2] * (1 - 0.88 * q[1])];
 
   const roll = clamp(lifting * 0.09, -0.1, 0.1) * (1 - settled) + favour * 0.075 * settled;

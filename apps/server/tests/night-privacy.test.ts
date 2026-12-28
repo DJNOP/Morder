@@ -119,12 +119,14 @@ const lobby = (game: unknown, sheriffConnection = "connected") => ({
     connectionState: seat === 3 ? sheriffConnection : "connected",
     photoVersion: null,
     lifeState: "alive",
+    appearance: { figure: seat - 1, colour: null },
   })),
+  phaseSeconds: { night: 30, discussion: null, voting: 30 },
   roleSetup: null,
   game,
 });
 
-const civilianPhone = (game: unknown) => ({
+const civilianPhone = (game: unknown, nightWatch: unknown = null) => ({
   roomCode: "ABCD",
   roomStatus: "locked",
   self: {
@@ -133,8 +135,10 @@ const civilianPhone = (game: unknown) => ({
     connectionState: "connected",
     photoVersion: null,
     lifeState: "alive",
+    appearance: { figure: 3, colour: null },
   },
   game,
+  nightWatch,
 });
 
 const NIGHT = { phase: "night-actions", round: 1, deadline: 31_000 };
@@ -163,7 +167,10 @@ describe("night privacy", () => {
     const noKill = playNight("no-kill").phoneTrace(CIVILIAN);
 
     expect(protectedKill).toStrictEqual([
-      { at: 1_000, payload: civilianPhone({ ...NIGHT, role: "civilian" }) },
+      { at: 1_000, payload: civilianPhone({ ...NIGHT, role: "civilian" }, {
+        houses: [1, 2, 3, 4].map((seat) => ({ id: `player-${seat}`, displayName: `Seat ${seat}`, photoVersion: null, number: seat })),
+        chosenPlayerId: null,
+      }) },
       { at: 31_000, payload: civilianPhone(NIGHT_RESULT) },
       { at: 37_000, payload: civilianPhone(QUIET_MORNING) },
       { at: 43_000, payload: civilianPhone(DISCUSSION) },

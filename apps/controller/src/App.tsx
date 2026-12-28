@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   DISPLAY_NAME_MAX_LENGTH,
+  PLAYER_CHOOSE_HOUSE_EVENT,
   PLAYER_CONFIRM_SELECTION_EVENT,
   PLAYER_JOIN_ROOM_EVENT,
   PLAYER_PHOTO_CONTENT_TYPE,
@@ -8,28 +9,43 @@ import {
   PLAYER_RECONNECT_EVENT,
   PLAYER_ROOM_CLOSED_EVENT,
   PLAYER_SELECT_TARGET_EVENT,
+  PLAYER_SET_APPEARANCE_EVENT,
   PLAYER_STATE_EVENT,
   buildPlayerPhotoUrl,
   normalizeRoomCode,
   parseRoomQuery,
   removeRoomQueryFromUrl,
   type GameCommandErrorCode,
+  type JoinRoomErrorCode,
+  type PlayerAppearance,
   type PlayerGameCommandResult,
+  type PlayerPhotoUploadErrorCode,
   type PlayerSession,
   type PrivatePlayerState,
   type PublicGamePhase,
   type PublicOutcome,
   type RoomClosedNotice,
 } from "@morder/shared";
+import { AppearancePicker } from "./AppearancePicker";
 import { ChoiceList, Portrait } from "./ChoiceList";
+import { NightSlot, nightWords, roleLabel } from "./NightSlot";
 import { preparePlayerPhoto } from "./photo-processing";
 import { clearStoredSession, readStoredSession, sessionToResume, storeSession, type StoredPlayerSession } from "./session-storage";
 import { playerSocket, serverUrl } from "./socket";
 
 type ConnectionState = "connecting" | "connected" | "disconnected" | "error";
-const INVALID_ROOM_LINK_MESSAGE = "This join link contains an invalid room code. Enter the code shown on the host.";
-const roleLabel = { civilian: "Borger", murderer: "Morder", doctor: "Læge", sheriff: "Sherif" } as const;
-const nightTask = { murderer: "Vælg et offer", doctor: "Vælg en, du vil beskytte", sheriff: "Vælg en, du vil undersøge" } as const;
+const INVALID_ROOM_LINK_MESSAGE = "Linkets rumkode er ugyldig. Skriv koden fra fællesskærmen.";
+const joinErrors: Partial<Record<JoinRoomErrorCode, string>> = {
+  invalid_room_code: "Skriv de fire tegn fra fællesskærmen.",
+  room_not_found: "Rummet findes ikke. Tjek koden.",
+  room_locked: "Spillet er låst. Der kan ikke komme flere med.",
+  invalid_display_name: "Brug 1–24 bogstaver eller tal i navnet.",
+  duplicate_display_name: "Navnet er taget. Skriv et andet.",
+};
+const photoErrors: Partial<Record<PlayerPhotoUploadErrorCode, string>> = {
+  room_locked: "Holdet er låst, så billedet kan ikke skiftes.",
+  photo_too_large: "Billedet er for stort. Vælg et andet.",
+};
 // The same moment names and titles as the shared screen.
 const momentLabel: Record<PublicGamePhase, string> = {
   "night-actions": "Nat", "night-result": "Nat", morning: "Morgen", discussion: "Dag", voting: "Afstemning", "vote-result": "Resultat", result: "Slut",
@@ -38,7 +54,7 @@ const commandError: Partial<Record<GameCommandErrorCode, string>> = {
   selection_confirmed: "Valget er låst og kan ikke skiftes.",
   invalid_phase: "Tiden er gået.",
   player_eliminated: "Du er ude af spillet.",
-  invalid_target: "Den person kan ikke vælges.",
+  invalid_target: "Det kan ikke vælges.",
   selection_required: "Vælg en person først.",
 };
 
@@ -86,10 +102,11 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
   // Sent, but not acknowledged yet. The receipt keeps showing what the server last confirmed.
   const [pending, setPending] = useState<string | null>(null);
   const lastSent = useRef(0);
-  const interactive = game.phase === "night-actions" && game.role !== "civilian" || game.phase === "voting";
-  const candidates = interactive ? game.candidates : [];
-  const ownSelection = interactive ? game.ownSelection : null;
-  const confirmed = interactive ? game.confirmed : false;
+  const watch = session.nightWatch;
+  const vote = game.phase === "voting" ? game : null;
+  const candidates = vote?.candidates ?? watch?.houses ?? [];
+  const ownSelection = vote ? vote.ownSelection : watch?.chosenPlayerId ?? null;
+  const confirmed = vote?.confirmed ?? false;
 
   // Socket.IO queues commands while offline, so nothing may be sent unless this view is still live.
   const canAct = () => {
@@ -104,7 +121,7 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
     return (result: PlayerGameCommandResult) => {
       if (playerSocket.id !== socketId) return;
       if (result.ok) onState(result.playerState);
-      else setError(commandError[result.error.code] ?? result.error.message);
+      else setError(commandError[result.error.code] ?? "Valget blev ikke gemt. Prøv igen.");
     };
   };
   const select = (targetPlayerId: string) => {
@@ -112,7 +129,7 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
     const sent = ++lastSent.current;
     const finish = onResult();
     setPending(targetPlayerId);
-    playerSocket.emit(PLAYER_SELECT_TARGET_EVENT, { targetPlayerId }, (result) => {
+    playerSocket.emit(vote ? PLAYER_SELECT_TARGET_EVENT : PLAYER_CHOOSE_HOUSE_EVENT, { targetPlayerId }, (result) => {
       if (sent === lastSent.current) setPending(null);
       finish(result);
     });
@@ -141,31 +158,27 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
 
   if (game.phase === "eliminated") return calm("Du er ude", "Følg med på fællesskærmen.");
   if (game.phase === "result") return calm(game.winner === "murderers" ? "Morderne vinder" : "Byen vinder", "Se rollerne på fællesskærmen.");
-  if (game.phase === "night-actions" && !expired) {
-    const role = <div className="private-panel"><span>Din rolle</span><strong>{roleLabel[game.role]}</strong></div>;
-    if (game.role === "civilian") {
-      return <section className="game-screen calm" data-phase={game.phase}>{heading}{question("Byen sover")}{role}<p>Vent på morgenen. Hold telefonen for dig selv.</p></section>;
-    }
-    const nameOf = (id: string) => id === session.self.id ? session.self.displayName : candidates.find((candidate) => candidate.id === id)?.displayName ?? "valgt";
+  if (game.phase === "night-actions" && !expired && watch) {
     return (
       <section className="game-screen" data-phase={game.phase}>
-        {heading}{question(nightTask[game.role])}{role}
-        {game.teammates.length ? (
-          <div className="team-selections">
-            <strong>Dit hold skal vælge den samme</strong>
-            {game.teamSelections.filter(({ player }) => player.id !== session.self.id).map((selection) => <p key={selection.player.id}>{selection.player.displayName}: {selection.targetPlayerId ? nameOf(selection.targetPlayerId) : "har ikke valgt"}{selection.confirmed ? " · låst" : ""}</p>)}
-          </div>
-        ) : null}
-        {error ? <p className="error" role="alert">{error}</p> : null}
+        <p className="section-label">Runde {game.round} · Nattevagt</p>{question("Vælg et hus")}
+        <NightSlot label="Din rolle" {...nightWords(game, watch)} />
+        <p className="night-error" role="alert">{error}</p>
         {list("night")}
       </section>
     );
   }
   // An expired night view falls back to the neutral text, even if the next state is late.
   if (game.phase === "night-actions" || game.phase === "night-result") {
-    return !expired && "investigation" in game
-      ? <section className="game-screen calm" data-phase={game.phase}>{heading}<h1>Byen sover</h1><div className="private-panel"><span>Kun du kan se dette</span><strong>{game.investigation.player.displayName} er {roleLabel[game.investigation.role]}</strong></div></section>
-      : calm("Byen sover", "Vent på morgenen. Hold telefonen for dig selv.");
+    // One picture for everybody. Only a Sheriff with a result has other words in the slot.
+    const news = !expired && "investigation" in game ? `${game.investigation.player.displayName} er ${roleLabel[game.investigation.role]}` : "Intet nyt";
+    return (
+      <section className="game-screen calm" data-phase={game.phase}>
+        {heading}<h1>Byen sover</h1>
+        <NightSlot label="Kun du kan se dette" title={news} lines={[]} />
+        <p>Vent på morgenen. Hold telefonen for dig selv.</p>
+      </section>
+    );
   }
   if (game.phase === "voting") {
     return <section className="game-screen" data-phase={game.phase}>{heading}{question("Hvem skal ud?")}{error ? <p className="error" role="alert">{error}</p> : null}{list("vote")}</section>;
@@ -182,7 +195,7 @@ export const App = () => {
   const [initialRoomQuery] = useState(() => parseRoomQuery(window.location.search));
   const [initialIdentity] = useState(() => sessionToResume(initialRoomQuery, readStoredSession()));
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
-  const [connectionMessage, setConnectionMessage] = useState("Connecting to the room server…");
+  const [connectionMessage, setConnectionMessage] = useState("Forbinder …");
   const [session, setSession] = useState<PlayerSession>();
   const [roomCode, setRoomCode] = useState(() => initialRoomQuery.status === "valid" ? initialRoomQuery.roomCode : "");
   const [displayName, setDisplayName] = useState("");
@@ -196,6 +209,11 @@ export const App = () => {
   const [photoStatus, setPhotoStatus] = useState("");
   const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [pendingLook, setPendingLook] = useState<PlayerAppearance | null>(null);
+  const [lookError, setLookError] = useState("");
+  const lastLook = useRef(0);
+  // A valid join link already names the room, so the first screen asks for one thing only.
+  const [editingCode, setEditingCode] = useState(initialRoomQuery.status !== "valid");
   const identityRef = useRef<StoredPlayerSession | null>(initialIdentity);
   const sessionSocketRef = useRef<string | undefined>(undefined);
   const sessionRef = useRef<PlayerSession | undefined>(undefined);
@@ -216,13 +234,14 @@ export const App = () => {
     identityRef.current = { roomCode: next.roomCode, reconnectToken: next.reconnectToken };
     sessionSocketRef.current = playerSocket.id;
     sessionRef.current = next;
-    setSession(next); setIsRestoring(false); setJoinError(""); setConnectionMessage("Connected to room");
+    setSession(next); setIsRestoring(false); setJoinError(""); setPendingLook(null); setConnectionMessage("Forbundet");
     clearConsumedRoomQuery();
   };
   const leaveSession = (identity: StoredPlayerSession, reason: string, message: string) => {
     clearStoredSession(identity);
     identityRef.current = null; sessionSocketRef.current = undefined; sessionRef.current = undefined;
     setSession(undefined); setIsRestoring(false); setPreparedPhoto(undefined);
+    setPendingLook(null); setEditingCode(true);
     setRoomCode(identity.roomCode); setJoinError(reason); setConnectionMessage(message);
   };
 
@@ -237,27 +256,27 @@ export const App = () => {
     let pausedOffline = false;
     const restoreSession = () => {
       const identity = identityRef.current;
-      if (!identity) { setConnectionMessage("Connected — enter a room"); return; }
+      if (!identity) { setConnectionMessage("Forbundet"); return; }
       const socketId = playerSocket.id;
-      setConnectionMessage("Connected — restoring your place…");
+      setConnectionMessage("Finder din plads …");
       playerSocket.emit(PLAYER_RECONNECT_EVENT, { reconnectToken: identity.reconnectToken }, (result) => {
         if (playerSocket.id !== socketId) return;
         // The token is unchanged, so storage is left alone: another tab may have joined since.
         if (result.ok) enterSession(result.session);
-        else leaveSession(identity, result.error.message, "Connected — join a room");
+        else leaveSession(identity, "Din tidligere plads findes ikke længere. Deltag igen.", "Forbundet");
       });
     };
     const onConnect = () => { setConnectionState("connected"); restoreSession(); };
     const onDisconnect = (reason: string) => {
       setConnectionState("disconnected");
       // The server disconnects a phone whose place was opened elsewhere. Never take it back automatically.
-      setConnectionMessage(reason === "io server disconnect" ? "Disconnected by the room server. Reload to use this page again." : "Connection lost — attempting to reconnect…");
-      setIsRestoring(identityRef.current !== null); setIsJoining(false); setIsUploadingPhoto(false);
+      setConnectionMessage(reason === "io server disconnect" ? "Åbnet et andet sted. Genindlæs siden." : "Ingen forbindelse. Prøver igen …");
+      setIsRestoring(identityRef.current !== null); setIsJoining(false); setIsUploadingPhoto(false); setPendingLook(null);
     };
-    const onConnectError = (error: Error) => { setConnectionState("error"); setConnectionMessage(`Server unavailable: ${error.message}`); };
+    const onConnectError = () => { setConnectionState("error"); setConnectionMessage("Serveren svarer ikke. Prøver igen …"); };
     const onRoomClosed = (notice: RoomClosedNotice) => {
       const identity = identityRef.current;
-      if (identity?.roomCode === notice.roomCode) leaveSession(identity, notice.message, "Connected — room closed");
+      if (identity?.roomCode === notice.roomCode) leaveSession(identity, "Rummet er lukket. Spørg efter en ny kode.", "Forbundet");
     };
     // The browser can report offline long before the transport notices.
     const onOffline = () => {
@@ -288,7 +307,25 @@ export const App = () => {
       if (playerSocket.id !== socketId) return;
       setIsJoining(false);
       if (result.ok) { enterSession(result.session); storeSession({ roomCode: result.session.roomCode, reconnectToken: result.session.reconnectToken }); }
-      else setJoinError(result.error.message);
+      else {
+        setJoinError(joinErrors[result.error.code] ?? "Du kunne ikke komme med. Prøv igen.");
+        if (result.error.code === "room_not_found" || result.error.code === "invalid_room_code") setEditingCode(true);
+      }
+    });
+  };
+
+  const changeLook = (appearance: PlayerAppearance) => {
+    if (!isLive()) return;
+    const socketId = playerSocket.id;
+    const sent = ++lastLook.current;
+    setLookError(""); setPendingLook(appearance);
+    playerSocket.emit(PLAYER_SET_APPEARANCE_EVENT, { appearance }, (result) => {
+      if (playerSocket.id !== socketId) return;
+      if (result.ok) applyState(result.playerState);
+      if (sent !== lastLook.current) return;
+      // Without an acknowledgement the picture goes back to what everybody else sees.
+      setPendingLook(null);
+      if (!result.ok) setLookError(result.error.code === "game_already_started" ? "Spillet er i gang." : "Valget blev ikke gemt. Prøv igen.");
     });
   };
 
@@ -296,8 +333,8 @@ export const App = () => {
     const file = event.target.files?.[0]; event.target.value = "";
     if (!file || session?.roomStatus !== "open") return;
     setPhotoError(""); setPhotoStatus(""); setIsPreparingPhoto(true);
-    try { const photo = await preparePlayerPhoto(file); setPreparedPhoto(photo); setPhotoStatus("Preview ready — save it when you are happy."); }
-    catch (error) { setPreparedPhoto(undefined); setPhotoError(error instanceof Error ? error.message : "The photo could not be prepared."); }
+    try { const photo = await preparePlayerPhoto(file); setPreparedPhoto(photo); setPhotoStatus("Se billedet, og gem det."); }
+    catch (error) { setPreparedPhoto(undefined); console.warn(error); setPhotoError("Billedet kunne ikke bruges. Vælg et andet."); }
     finally { setIsPreparingPhoto(false); }
   };
   const uploadPhoto = async () => {
@@ -311,31 +348,62 @@ export const App = () => {
       playerSocket.emit(PLAYER_PHOTO_UPLOAD_EVENT, { contentType: PLAYER_PHOTO_CONTENT_TYPE, data }, (result) => {
         if (playerSocket.id !== socketId) return;
         setIsUploadingPhoto(false);
-        if (!result.ok) { setPhotoError(result.error.message); return; }
-        applyState(result.playerState); setPreparedPhoto(undefined); setPhotoStatus("Photo saved to this temporary room.");
+        if (!result.ok) { setPhotoError(photoErrors[result.error.code] ?? "Billedet blev ikke gemt. Prøv igen."); return; }
+        applyState(result.playerState); setPreparedPhoto(undefined); setPhotoStatus("Billedet er gemt i rummet.");
       });
-    } catch { setIsUploadingPhoto(false); setPhotoError("The prepared photo could not be read. Choose it again."); }
+    } catch { setIsUploadingPhoto(false); setPhotoError("Billedet kunne ikke læses. Vælg det igen."); }
   };
 
   const savedPhotoUrl = session?.self.photoVersion == null ? "" : buildPlayerPhotoUrl(serverUrl, session.roomCode, session.self.id, session.self.photoVersion);
   const visiblePhotoUrl = previewUrl || savedPhotoUrl;
   const inGame = Boolean(session?.game);
-  const inGameMessage = connectionState === "connected" ? (isRestoring ? "Finder din plads …" : "Forbundet") : connectionMessage.includes("Reload") ? "Åbnet et andet sted. Genindlæs siden." : "Ingen forbindelse. Prøver igen …";
+  const phase = session?.game?.phase === "eliminated" ? session.game.publicPhase : session?.game?.phase;
+  const night = phase === "night-actions" || phase === "night-result";
+  const photoBusy = connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto;
   return (
-    <main className={`player-shell${inGame ? " player-shell--game" : ""}`} lang={inGame ? "da" : undefined}>
-      <header><p className="eyebrow">Morder</p><div className={`connection connection--${connectionState}`} role="status"><span aria-hidden="true" />{inGame ? inGameMessage : connectionMessage}</div></header>
+    <main className={`player-shell${inGame ? " player-shell--game" : ""}`} data-night={night || undefined}>
+      <header><p className="eyebrow">Morder</p><div className={`connection connection--${connectionState}`} role="status"><span aria-hidden="true" />{connectionMessage}</div></header>
       {/* Kept mounted during a lobby reconnect: opening the camera can suspend the page and drop the connection. */}
       {session?.roomStatus === "open" ? <><input ref={cameraInputRef} hidden type="file" accept="image/*" capture="user" onChange={(event) => void preparePhoto(event)} /><input ref={galleryInputRef} hidden type="file" accept="image/*" onChange={(event) => void preparePhoto(event)} /></> : null}
       {isRestoring && inGame ? (
         <section className="game-screen calm"><h1>Venter på forbindelse</h1><p>Dit spil er skjult, indtil telefonen er tilbage i rummet.</p></section>
       ) : isRestoring ? (
-        <section className="confirmation-card"><p className="section-label">Player connection</p><h1>Waiting for connection</h1><div className="waiting">Your view stays hidden until this phone is back in the room.</div></section>
+        <section className="confirmation-card"><h1>Venter på forbindelse</h1><div className="waiting">Du får din plads igen, når telefonen er tilbage i rummet.</div></section>
       ) : !session ? (
-        <section className="join-card"><div><p className="section-label">Player connection</p><h1>Join the room</h1><p>Enter the name that should appear on the shared screen.</p></div><form onSubmit={joinRoom}><label>Room code<input name="roomCode" value={roomCode} onChange={(event) => { setRoomCode(event.target.value.toUpperCase().slice(0, 4)); setJoinError(""); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={4} placeholder="ABCD" required /></label><label>Display name<input name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" maxLength={DISPLAY_NAME_MAX_LENGTH} placeholder="Your name" autoFocus={initialRoomQuery.status === "valid"} required /></label><button type="submit" disabled={connectionState !== "connected" || isJoining}>{isJoining ? "Joining…" : "Join room"}</button></form>{joinError ? <p className="error">{joinError}</p> : null}<p className="privacy-note">This creates a temporary room identity in this browser, not an account.</p></section>
+        <section className="join-card">
+          <h1>{editingCode ? "Deltag" : `Deltag i ${roomCode}`}</h1>
+          <form onSubmit={joinRoom}>
+            {editingCode ? <label>Rumkode<input name="roomCode" value={roomCode} onChange={(event) => { setRoomCode(event.target.value.toUpperCase().slice(0, 4)); setJoinError(""); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={4} placeholder="ABCD" required /></label> : null}
+            <label>Dit navn<input name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" maxLength={DISPLAY_NAME_MAX_LENGTH} autoFocus={!editingCode} enterKeyHint="go" required /></label>
+            {joinError ? <p className="error" role="alert">{joinError}</p> : null}
+            <button type="submit" disabled={connectionState !== "connected" || isJoining}>{isJoining ? "Deltager …" : "Deltag"}</button>
+          </form>
+          {editingCode ? null : <button type="button" className="link-button" onClick={() => setEditingCode(true)}>Skift rum</button>}
+        </section>
       ) : session.game ? <GameScreen key={`${session.game.round}:${session.game.phase}`} session={session} isLive={isLive} onState={applyState} /> : (
-        <section className="confirmation-card"><p className="section-label">Joined room {session.roomCode}</p><h1>{session.self.displayName}</h1><div className="photo-preview">{visiblePhotoUrl ? <img src={visiblePhotoUrl} alt="Your player photo" /> : <span>{session.self.displayName.slice(0, 1).toUpperCase()}</span>}</div>{session.roomStatus === "open" ? <><p>Add a quick photo so everyone can recognize you. It stays only in this room and is optional.</p><div className="photo-actions"><button type="button" onClick={() => cameraInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Take photo</button><button type="button" className="secondary-button" onClick={() => galleryInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Choose photo</button></div>{preparedPhoto ? <button type="button" className="save-photo-button" onClick={() => void uploadPhoto()} disabled={isUploadingPhoto}>{isUploadingPhoto ? "Saving…" : "Save photo"}</button> : null}{isPreparingPhoto ? <p className="photo-status">Preparing photo…</p> : null}{photoStatus ? <p className="photo-status">{photoStatus}</p> : null}{photoError ? <p className="error">{photoError}</p> : null}<div className="waiting">Waiting for the host to lock the roster</div></> : <><p>The roster is locked. Waiting for the host to configure and start the game.</p><div className="waiting waiting--locked">Roster locked · waiting</div></>}</section>
+        <section className="confirmation-card">
+          <p className="section-label">Rum {session.roomCode}</p>
+          <h1>Du er med, {session.self.displayName}</h1>
+          <p className="next-step">{session.roomStatus === "open" ? "Vælg din figur, mens I venter på de andre." : "Alle er med. Spillet starter på fællesskærmen."}</p>
+          <AppearancePicker saved={session.self.appearance} pending={pendingLook} locked={connectionState !== "connected"} onChange={changeLook} />
+          {lookError ? <p className="error" role="alert">{lookError}</p> : null}
+          {session.roomStatus === "open" ? (
+            <details className="photo-option">
+              <summary>{savedPhotoUrl ? "Skift billede" : "Tilføj et billede (valgfrit)"}</summary>
+              <p>Så kan de andre genkende dig. Alle kan se billedet. Det bliver kun i dette rum og er valgfrit.</p>
+              {visiblePhotoUrl ? <div className="photo-preview"><img src={visiblePhotoUrl} alt="Dit billede" /></div> : null}
+              <div className="photo-actions">
+                <button type="button" className="secondary-button" onClick={() => cameraInputRef.current?.click()} disabled={photoBusy}>Tag billede</button>
+                <button type="button" className="secondary-button" onClick={() => galleryInputRef.current?.click()} disabled={photoBusy}>Vælg billede</button>
+              </div>
+              {preparedPhoto ? <button type="button" className="save-photo-button" onClick={() => void uploadPhoto()} disabled={isUploadingPhoto}>{isUploadingPhoto ? "Gemmer …" : "Gem billede"}</button> : null}
+              {isPreparingPhoto ? <p className="photo-status">Gør billedet klar …</p> : null}
+              {photoStatus ? <p className="photo-status" role="status">{photoStatus}</p> : null}
+              {photoError ? <p className="error" role="alert">{photoError}</p> : null}
+            </details>
+          ) : null}
+        </section>
       )}
-      {inGame ? null : <footer>Room server: {serverUrl}</footer>}
     </main>
   );
 };

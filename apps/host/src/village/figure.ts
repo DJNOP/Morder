@@ -1,3 +1,4 @@
+import { CLOTHING_COLOURS, type PlayerAppearance } from "@morder/shared";
 import { clamp, mix } from "./moment";
 import type { FigurePose, P2 } from "./pose";
 
@@ -27,7 +28,7 @@ const look = (h: Head, garment: Garment, main: string, lower: string, shoulder: 
   const tones = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, tone(v)]));
   return { head: h, garment, main: tone(main), lower: tone(lower), sleeve: tone(sleeve), skin: tone(skin), boots: tone(boots), shoulder: shoulder * 1.1, hip: hip * 1.1, ...tones, ...(stripes ? { stripes } : {}) };
 };
-/** Sixteen townspeople: a face with its own build and clothes. Chosen by public seat number alone. */
+/** Sixteen townspeople: a face with its own build and clothes. */
 export const LOOKS: Look[] = [
   look(head("folkA", 130, 273, 0, 78, 212, 246, 85, 227, 81), "coat-skirt", "#34655a", "#6a4356", 0.112, 0.085, { scarf: "#b8372f", belt: "#5a3a26" }),
   look(head("folkA", 620, 714, 4, 60, 644, 702, 101, 674, 93), "coat", "#44456a", "#66503a", 0.152, 0.108, { under: "#4a3528", scarf: "#b52f2c" }),
@@ -47,7 +48,24 @@ export const LOOKS: Look[] = [
   look(head("folkB", 1510, 1588, 442, 502, 1530, 1573, 516, 1551, 511), "sweater", "#e6dabd", "#bfa473", 0.122, 0.084, { stripes: "#3e5075", scarf: "#34466b", belt: "#5c3e28" }),
 ];
 
-export interface FigureArt { heads: HTMLCanvasElement[][]; weave: CanvasPattern }
+/** The chosen colour goes on the main garment and the parts cut from the same cloth. Skin, hair, boots and trim stay. */
+export const dressed = ({ figure, colour }: PlayerAppearance): Look => {
+  const own = LOOKS[figure]!;
+  if (!colour) return own;
+  const cloth = tone(CLOTHING_COLOURS[colour]);
+  const same = (part: Tone) => (part[1] === own.main[1] ? cloth : part);
+  // A cape over other skirts is the main garment.
+  const cape = own.wrap && own.lower[1] !== own.main[1];
+  return { ...own, main: cloth, lower: same(own.lower), sleeve: same(own.sleeve), ...(cape ? { wrap: cloth } : {}) };
+};
+
+export const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, reject) => {
+  const image = new Image();
+  image.onload = () => resolve(image);
+  image.onerror = () => reject(new Error("The village art could not be loaded."));
+  image.src = src;
+});
+export interface FigureArt { heads: HTMLCanvasElement[]; weave: CanvasPattern }
 export const makeCanvas = (w: number, h: number) => {
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(w); canvas.height = Math.ceil(h);
@@ -55,10 +73,9 @@ export const makeCanvas = (w: number, h: number) => {
   g.imageSmoothingQuality = "high";
   return [canvas, g] as const;
 };
-const TURNS = 17;
 const PAD = 16;
 const ART = 1.5; // heads are kept a little larger than they are shown
-/** Each head in seventeen turns: the middle of the face travels further than its outline, so it reads as a turn. */
+/** Each head is cut once and never warped: the painted face stays the same person in every pose. */
 export const prepareFigures = (sheets: Record<"folkA" | "folkB", HTMLImageElement>, ctx: Ctx): FigureArt => {
   const heads = LOOKS.map(({ head: h }) => {
     const bottom = Math.max(h.neck, h.braid?.[3] ?? 0);
@@ -71,18 +88,7 @@ export const prepareFigures = (sheets: Record<"folkA" | "folkB", HTMLImageElemen
     if (h.braid) g.rect(h.braid[0], h.braid[1], h.braid[2] - h.braid[0], h.braid[3] - h.braid[1]);
     g.clip();
     g.drawImage(sheets[h.sheet], h.x0, h.top, w, tall, h.x0, h.top, w, tall);
-    return Array.from({ length: TURNS }, (_, turn) => {
-      const yaw = (turn / (TURNS - 1)) * 2 - 1;
-      const [canvas, c] = makeCanvas(cut.width, cut.height);
-      const mid = (h.cx - h.x0 + PAD) * ART;
-      const half = 34 * ART; // face half-width; hair outside it is carried along rigidly
-      const map = (x: number) => { const u = clamp((x - mid) / half, -1, 1); return x + yaw * 9 * ART * (1 - u * u); };
-      for (let x = 0; x < cut.width; x += 1) {
-        const a = map(x); const b = map(x + 1);
-        c.drawImage(cut, x, 0, 1, cut.height, a, 0, b - a + 0.6, cut.height);
-      }
-      return canvas;
-    });
+    return cut;
   });
   const [tile, p] = makeCanvas(96, 96);
   let seed = 71;
@@ -110,8 +116,8 @@ const smooth = (points: P2[], closed = true, path = new Path2D()) => {
   return path;
 };
 
-export const drawFigure = (ctx: Ctx, art: FigureArt, p: FigurePose, sunX: number) => {
-  const L = LOOKS[p.seat % LOOKS.length]!;
+export const drawFigure = (ctx: Ctx, art: FigureArt, p: FigurePose, sunX: number, appearance: PlayerAppearance) => {
+  const L = dressed(appearance);
   const { s } = p;
   const u = s / 130; // line weight follows body size
   const lit = clamp((sunX - p.x) / 500, -1, 1); // the low sun warms the edge that faces it
@@ -254,7 +260,7 @@ export const drawFigure = (ctx: Ctx, art: FigureArt, p: FigurePose, sunX: number
   }
   behind.forEach(drawArm);
   drawLegs();
-  if (L.scarf && L.garment === "coat-skirt" && !L.mittens && p.seat % 16 === 0) {
+  if (L.scarf && L.garment === "coat-skirt" && !L.mittens && appearance.figure === 0) {
     // Long scarf: each piece follows where the shoulder was a little earlier, so it trails and settles.
     const from = sh(0.55, 0.0); const tail: P2[] = [from];
     for (let i = 1; i <= 6; i += 1) tail.push([from[0] + s * (0.026 * i * (0.6 + p.wind * 0.8) + p.lag * i * 0.35), from[1] + s * (0.043 * i - 0.012 * i * p.wind + 0.007 * Math.sin(i * 1.7 + p.wind * 3))]);
@@ -336,15 +342,14 @@ export const drawFigure = (ctx: Ctx, art: FigureArt, p: FigurePose, sunX: number
     }
   }
 
-  // Head: turned sheet, leading the body. The chin is the pivot.
+  // Head: the whole painted head, leading the body. It shifts and tips over the neck; the chin is the pivot.
   const { head: h } = L;
-  const turn = Math.round(((clamp(p.head.yaw, -1, 1) + 1) / 2) * (TURNS - 1));
-  const sprite = art.heads[p.seat % LOOKS.length]![turn]!;
+  const sprite = art.heads[appearance.figure]!;
   const k = s / 436 / ART;
   ctx.save();
-  ctx.translate(p.neck[0] + p.head.yaw * 0.012 * s, p.neck[1] + p.head.nod * 0.022 * s);
-  ctx.rotate(p.head.tilt);
-  ctx.scale(k * (1 - 0.07 * Math.abs(p.head.yaw)), k * (1 - 0.06 * Math.abs(p.head.nod)));
+  ctx.translate(p.neck[0] + p.head.yaw * 0.017 * s, p.neck[1] + p.head.nod * 0.022 * s);
+  ctx.rotate(p.head.tilt + p.head.yaw * 0.035);
+  ctx.scale(k * (1 - 0.025 * Math.abs(p.head.yaw)), k * (1 - 0.04 * Math.abs(p.head.nod)));
   // Neck drawn under the painted head, so a tilted head never comes loose.
   ctx.fillStyle = L.skin[0]; ctx.fillRect(-11 * ART, -8 * ART, 22 * ART, 26 * ART);
   ctx.drawImage(sprite, -(h.cx - h.x0 + PAD) * ART, -(h.chin - h.top + PAD / 2) * ART);

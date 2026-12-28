@@ -1,16 +1,19 @@
-import { MORNING_DURATION_MS, VOTING_DURATION_MS, type PublicGameProjection, type PublicLobbyProjection } from "@morder/shared";
+import { CLOTHING_COLOURS, DEFAULT_PHASE_SECONDS, FIGURE_COUNT, MORNING_DURATION_MS, VOTING_DURATION_MS, type ClothingColour, type PublicGameProjection, type PublicLobbyProjection } from "@morder/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { H, W, fitName, layoutTown } from "./layout";
+import { LOOKS, dressed } from "./figure";
+import { DOOR, FACADES, H, W, depthAt, fitName, layoutTown } from "./layout";
 import { SEAT_DELAY, cuesFor, doorAt, gait, momentFrom, type Moment } from "./moment";
-import { figuresAt, restingAt } from "./scene";
+import { boatsAt, figuresAt, restingAt } from "./scene";
 import { hashSamples, mixCues } from "./sound";
 
 const lobbyOf = (n: number, game: PublicGameProjection, dead: number[] = []) => ({
   roomCode: "ABCD", roomStatus: "locked",
   players: Array.from({ length: n }, (_, i) => ({
     id: `seat-${i}`, displayName: `Spiller ${i}`, photoVersion: null, connectionState: "connected", lifeState: dead.includes(i) ? "eliminated" : "alive",
+    appearance: { figure: i % FIGURE_COUNT, colour: null },
   })),
+  phaseSeconds: DEFAULT_PHASE_SECONDS,
   game,
 }) as unknown as PublicLobbyProjection;
 const person = (i: number) => ({ id: `seat-${i}`, displayName: `Spiller ${i}`, photoVersion: null });
@@ -56,6 +59,12 @@ describe("from discussion to voting", () => {
     expect(figuresAt(town, voting, 0).some(({ seat }) => seat === 5)).toBe(false);
     expect(cuesFor(voting).map(({ name }) => name)).toEqual(["call"]);
     expect(momentFrom(ballot(after), voting)).toBe(voting);
+  });
+
+  it("starts from the real opening of the vote, whatever lengths the host has chosen", () => {
+    const lobby = { ...lobbyOf(7, { phase: "voting", round: 1, deadline: death.deadline + 60_000 + 75_000 }, [5]), phaseSeconds: { night: 45, discussion: 60, voting: 75 } };
+    const voting = momentFrom(lobby, discussion);
+    expect(figuresAt(town, voting, 1)).toEqual(figuresAt(town, discussion, 61));
   });
 
   it("uses the shown time only when the morning was never seen", () => {
@@ -126,6 +135,76 @@ describe.each([7, 14, 16])("a morning with %i homes", (n) => {
   });
 });
 
+describe("scale and perspective", () => {
+  it.each([2, 7, 14, 16])("keeps people, doors and ground in one measure with %i homes", (n) => {
+    const town = layoutTown(n);
+    const talking = momentFrom(lobbyOf(n, talk));
+    for (const place of town.places) {
+      expect(place.door.h / place.h).toBeCloseTo(DOOR);
+      // The same door at the same depth everywhere.
+      const first = town.places[0]!;
+      expect(place.door.h / first.door.h).toBeCloseTo(depthAt(place.ground) / depthAt(first.ground));
+      expect(place.ground).toBeGreaterThan(348 + place.door.h);
+    }
+    const figures = figuresAt(town, talking, 30);
+    expect(figures).toHaveLength(n);
+    figures.forEach((figure) => {
+      const { door, sign } = town.places[figure.seat]!;
+      expect(figure.s / door.h).toBeGreaterThan(0.82);
+      expect(figure.s / door.h).toBeLessThan(0.91);
+      for (const { toe } of figure.legs) expect(toe[1]).toBeLessThan(sign.y);
+    });
+    // Nobody stands in anybody else.
+    figures.forEach((a, i) => figures.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(a.s)));
+  });
+
+  it("gives every seat its own house, unmirrored", () => {
+    expect(new Set(FACADES.map(({ sheet, r }) => [sheet, ...r].join())).size).toBe(16);
+    for (const { r, door, panes } of FACADES) for (const [x0, y0, x1, y1] of [door, ...panes]) {
+      expect(x0 >= r[0] && y0 >= r[1] && x1 <= r[2] && y1 <= r[3] && x0 < x1 && y0 < y1).toBe(true);
+    }
+  });
+
+  it("moves the boats slowly, on open water, smaller farther out", () => {
+    for (let t = 0; t < 700; t += 0.5) {
+      const [now, next] = [boatsAt(t), boatsAt(t + 1 / 60)];
+      now.forEach((boat, i) => {
+        // The one jump, from bank to bank, is made while the boat is unseen.
+        if (boat.seen > 0 && next[i]!.seen > 0) expect(Math.abs(next[i]!.x - boat.x)).toBeLessThan(0.2);
+        expect(boat.y).toBeGreaterThan(241);
+        expect(boat.y).toBeLessThan(319);
+        expect(Math.abs(boat.roll)).toBeLessThan(0.03);
+      });
+    }
+    const metre = boatsAt(0).map(({ width }, i) => width / [9, 8, 4.6][i]!);
+    expect(metre[0]).toBeLessThan(metre[1]!);
+    expect(metre[1]).toBeLessThan(metre[2]!);
+    expect(boatsAt(60)[1]!.x).toBeLessThan(boatsAt(0)[1]!.x - 200);
+  });
+});
+
+describe("clothes", () => {
+  it("recolours cloth only, for every figure and colour", () => {
+    for (let figure = 0; figure < FIGURE_COUNT; figure += 1) {
+      expect(dressed({ figure, colour: null })).toBe(LOOKS[figure]);
+      for (const colour of Object.keys(CLOTHING_COLOURS) as ClothingColour[]) {
+        const look = dressed({ figure, colour });
+        const { head, skin, boots, garment, shoulder, hip } = LOOKS[figure]!;
+        expect(look).toMatchObject({ head, skin, boots, garment, shoulder, hip });
+        expect(look.main[1]).toBe(CLOTHING_COLOURS[colour]);
+      }
+    }
+  });
+
+  it("never changes the public moment, its movement or its sound", () => {
+    const plain = lobbyOf(7, death, [5]);
+    const other = structuredClone(plain);
+    other.players.forEach((player, i) => { player.appearance = { figure: 15 - i, colour: "plum" }; });
+    expect(momentFrom(other)).toEqual(momentFrom(plain));
+    expect(momentFrom(other, momentFrom(plain)).key).toBe("1:morning");
+  });
+});
+
 describe("Torvet", () => {
   it.each(Array.from({ length: 15 }, (_, i) => i + 2))("gives %i players a home each, inside the picture and apart", (n) => {
     const { places } = layoutTown(n);
@@ -167,6 +246,21 @@ describe("the shared screen", () => {
     expect(markup).toContain("Stem på din telefon");
     expect(markup).toContain('role="timer"');
     expect(markup).not.toMatch(/låst|har stemt|af 7|<button[^>]*>Start/i);
+  });
+
+  it("counts a timed discussion down and leaves an untimed one to the host", () => {
+    const untimed = render(lobbyOf(7, talk));
+    expect(untimed).not.toContain('role="timer"');
+    expect(untimed).toContain("Start afstemning");
+    const timed = render(lobbyOf(7, { ...talk, deadline: Date.now() + 89_500 }));
+    expect(timed).toContain(">1:30<");
+    expect(timed).toContain("Start afstemning");
+  });
+
+  it("marks nothing at night: no clock, and the same picture in both night phases", () => {
+    const [actions, result] = [night, { phase: "night-result", round: 1, deadline: 2 } as const].map((game) => render(lobbyOf(7, game)));
+    expect(actions).not.toContain('role="timer"');
+    expect(result!.replace("night-result", "night-actions")).toBe(actions);
   });
 
   it("names the person a public outcome is about", () => {

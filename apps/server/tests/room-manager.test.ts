@@ -65,6 +65,7 @@ describe("RoomManager", () => {
         roomCode: "ABCD",
         roomStatus: "open",
         players: [],
+        phaseSeconds: { night: 30, discussion: null, voting: 30 },
         roleSetup: null,
         game: null,
       },
