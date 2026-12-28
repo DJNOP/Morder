@@ -228,6 +228,8 @@ export interface RoomClosedNotice { roomCode: string; reason: "host_disconnected
 export interface LocalNetworkAddress { address: string; isPrivate: boolean; }
 export type HostNetworkAddressesResult = { ok: true; addresses: LocalNetworkAddress[] } | { ok: false; error: ProtocolError<"not_authorized"> };
 
+/** Any connection may ask for the clock behind the deadlines. The answer is that number and nothing about a room. */
+export const CLOCK_SAMPLE_EVENT = "clock:sample" as const;
 export const HOST_CREATE_ROOM_EVENT = "host:create-room" as const;
 export const HOST_GET_NETWORK_ADDRESSES_EVENT = "host:get-network-addresses" as const;
 export const HOST_LOCK_ROOM_EVENT = "host:lock-room" as const;
@@ -249,6 +251,7 @@ export const PLAYER_ROOM_CLOSED_EVENT = "player:room-closed" as const;
 
 type Acknowledge<Result> = (result: Result) => void;
 export interface ClientToServerEvents {
+  [CLOCK_SAMPLE_EVENT]: (acknowledge: Acknowledge<number>) => void;
   [HOST_CREATE_ROOM_EVENT]: (acknowledge: Acknowledge<CreateRoomResult>) => void;
   [HOST_GET_NETWORK_ADDRESSES_EVENT]: (acknowledge: Acknowledge<HostNetworkAddressesResult>) => void;
   [HOST_LOCK_ROOM_EVENT]: (acknowledge: Acknowledge<LockRoomResult>) => void;

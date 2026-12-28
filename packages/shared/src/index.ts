@@ -1,4 +1,5 @@
 export * from "./protocol.js";
+export * from "./server-clock.js";
 export {
   DEFAULT_PLAYER_PORT,
   ROOM_QUERY_PARAMETER,

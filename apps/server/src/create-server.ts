@@ -5,6 +5,7 @@ import type {
 } from "node:http";
 import { Server } from "socket.io";
 import {
+  CLOCK_SAMPLE_EVENT,
   CONNECTION_ROLES,
   HOST_CONFIGURE_PHASE_SECONDS_EVENT,
   HOST_CONFIGURE_ROLES_EVENT,
@@ -220,6 +221,10 @@ export const createRealtimeServer = (
     }
 
     socket.data.role = socket.handshake.auth.role;
+
+    socket.on(CLOCK_SAMPLE_EVENT, (acknowledge) => {
+      if (typeof acknowledge === "function") acknowledge(roomManager.now());
+    });
 
     socket.on(HOST_CREATE_ROOM_EVENT, (acknowledge) => {
       if (typeof acknowledge !== "function") {

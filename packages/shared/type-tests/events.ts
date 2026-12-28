@@ -1,4 +1,5 @@
 import {
+  CLOCK_SAMPLE_EVENT,
   DEFAULT_PHASE_SECONDS,
   HOST_CREATE_ROOM_EVENT,
   HOST_LOCK_ROOM_EVENT,
@@ -14,6 +15,12 @@ import {
 } from "../src/index.js";
 // @ts-expect-error Internal authoritative room records are not shared wire types.
 import type { RoomRecord } from "../src/index.js";
+
+const sampleClock: ClientToServerEvents[typeof CLOCK_SAMPLE_EVENT] = (acknowledge) => {
+  // @ts-expect-error The answer is a bare number, so no room or player state can ride along.
+  acknowledge({ now: 1, roomCode: "ABCD" });
+  acknowledge(1);
+};
 
 const createRoom: ClientToServerEvents[typeof HOST_CREATE_ROOM_EVENT] = (
   acknowledge,
@@ -119,6 +126,7 @@ const privatePlayerState: PrivatePlayerState = {
   nightWatch: null,
 };
 
+void sampleClock;
 void createRoom;
 void lockRoom;
 void joinRoom;

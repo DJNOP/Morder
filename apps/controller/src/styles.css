@@ -350,12 +350,24 @@ button:disabled {
   text-wrap: balance;
 }
 
+/* Only the two timed lists have a question. It stays with the time while the list scrolls. */
 .question {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   display: flex;
-  align-items: baseline;
+  min-height: calc(3rem + env(safe-area-inset-top));
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  margin: 0 1rem 0.85rem;
+  margin: 0 0 0.35rem;
+  padding: env(safe-area-inset-top) 1rem 0;
+  background: var(--indigo);
+}
+
+/* Keeps a focused row clear of the question and of the receipt at its tallest: a long name beside the lock button at 320 px. */
+html:has(.question) {
+  scroll-padding: calc(3rem + env(safe-area-inset-top)) 0 calc(9.5rem + env(safe-area-inset-bottom));
 }
 
 .phone-time {

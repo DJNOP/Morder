@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   HOST_CONFIGURE_PHASE_SECONDS_EVENT,
   HOST_CONFIGURE_ROLES_EVENT,
@@ -20,6 +20,7 @@ import { JoinQrCode } from "./JoinQrCode";
 import { PhaseNotice, roleNames } from "./PhaseNotice";
 import { PhaseSettings } from "./PhaseSettings";
 import { PlayerPortrait } from "./PlayerPortrait";
+import { useClockOffset, useCountdown } from "./server-clock";
 import { hostSocket, serverUrl } from "./socket";
 import { MAX_HOMES } from "./village/moment";
 import { Village } from "./village/Village";
@@ -42,17 +43,6 @@ const copyText = async (value: string) => {
   await navigator.clipboard.writeText(value);
 };
 
-const useCountdown = (deadline?: number) => {
-  const [, refresh] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    if (!deadline) return;
-    const timer = window.setInterval(refresh, 250);
-    return () => window.clearInterval(timer);
-  }, [deadline]);
-  // Read the clock on every render: a stored time is stale when a deadline follows the untimed discussion.
-  return deadline == null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-};
-
 const PlayerCard = ({ player, roomCode }: { player: PublicLobbyPlayer; roomCode: string }) => (
   <li className={`player player--${player.connectionState} player--${player.lifeState}`}>
     <div className="player-photo">
@@ -68,14 +58,16 @@ const PlayerCard = ({ player, roomCode }: { player: PublicLobbyPlayer; roomCode:
 
 export const GameView = (props: {
   lobby: PublicLobbyProjection;
+  clockOffset: number | null;
   busy: boolean;
   error: string;
   onStartVoting: () => void;
 }) => {
-  const { lobby } = props;
+  const { clockOffset, ...rest } = props;
+  const { lobby } = rest;
   const game = lobby.game!;
-  const countdown = useCountdown("deadline" in game ? game.deadline : undefined);
-  const notice = { ...props, countdown };
+  const countdown = useCountdown("deadline" in game ? game.deadline : undefined, clockOffset);
+  const notice = { ...rest, countdown };
   // The plain roster has no size limit. It also takes over if the village art cannot be shown.
   const roster = (
     <main className="host-shell" lang="da">
@@ -103,6 +95,7 @@ export const GameView = (props: {
 };
 
 export const App = () => {
+  const clockOffset = useClockOffset();
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [connectionMessage, setConnectionMessage] = useState("Forbinder …");
   const [lobby, setLobby] = useState<PublicLobbyProjection>();
@@ -161,7 +154,7 @@ export const App = () => {
   };
 
   if (lobby?.game) {
-    return <GameView lobby={lobby} busy={busy} error={error} onStartVoting={() => runHostCommand((done) => hostSocket.emit(HOST_START_VOTING_EVENT, done))} />;
+    return <GameView lobby={lobby} clockOffset={clockOffset} busy={busy} error={error} onStartVoting={() => runHostCommand((done) => hostSocket.emit(HOST_START_VOTING_EVENT, done))} />;
   }
 
   return (

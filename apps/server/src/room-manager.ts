@@ -117,7 +117,8 @@ export class RoomManager {
   private readonly createRoomCode: () => string;
   private readonly createPlayerId: () => string;
   private readonly createReconnectToken: () => string;
-  private readonly now: () => number;
+  /** The one clock behind every deadline. Clients sample this same source. */
+  readonly now: () => number;
   private readonly random: () => number;
   private readonly schedule: RoomManagerOptions["schedule"];
   private readonly cancelSchedule: RoomManagerOptions["cancelSchedule"];
