@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import {
   HOST_CONFIGURE_ROLES_EVENT,
   HOST_CREATE_ROOM_EVENT,
@@ -9,16 +9,17 @@ import {
   HOST_START_VOTING_EVENT,
   MIN_PLAYERS_TO_LOCK,
   buildPlayerJoinUrl,
-  buildPlayerPhotoUrl,
-  type GameRole,
   type LocalNetworkAddress,
   type PublicLobbyPlayer,
   type PublicLobbyProjection,
-  type PublicOutcome,
   type RoleCounts,
 } from "@morder/shared";
 import { JoinQrCode } from "./JoinQrCode";
+import { PhaseNotice, roleNames } from "./PhaseNotice";
+import { PlayerPortrait } from "./PlayerPortrait";
 import { hostSocket, serverUrl } from "./socket";
+import { MAX_HOMES } from "./village/moment";
+import { Village } from "./village/Village";
 
 type ConnectionState = "connecting" | "connected" | "disconnected" | "error";
 
@@ -29,121 +30,69 @@ const roleLabels: Record<keyof RoleCounts, string> = {
   sheriff: "Sheriffs",
 };
 
-const roleDisplay: Record<GameRole, string> = {
-  civilian: "Civilian",
-  murderer: "Murderer",
-  doctor: "Doctor",
-  sheriff: "Sheriff",
-};
-
 const copyText = async (value: string) => {
   if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable.");
   await navigator.clipboard.writeText(value);
 };
 
 const useCountdown = (deadline?: number) => {
-  const [now, setNow] = useState(Date.now());
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
     if (!deadline) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const timer = window.setInterval(refresh, 250);
     return () => window.clearInterval(timer);
   }, [deadline]);
-  return deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
+  // Read the clock on every render: a stored time is stale when a deadline follows the untimed discussion.
+  return deadline == null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 };
 
-const outcomeText = (outcome: PublicOutcome) => {
-  if (outcome.kind === "eliminated") return `${outcome.player.displayName} was eliminated.`;
-  if (outcome.kind === "tie") return "The vote was tied. Nobody was eliminated.";
-  if (outcome.kind === "no-votes") return "No valid votes were cast. Nobody was eliminated.";
-  return "Nobody died.";
-};
-
-const PlayerCard = ({ player, roomCode }: { player: PublicLobbyPlayer; roomCode: string }) => (
+const PlayerCard = ({ player, roomCode, danish = false }: { player: PublicLobbyPlayer; roomCode: string; danish?: boolean }) => (
   <li className={`player player--${player.connectionState} player--${player.lifeState}`}>
     <div className="player-photo">
-      {player.photoVersion == null ? (
-        <span aria-hidden="true">{player.displayName.slice(0, 1).toUpperCase()}</span>
-      ) : (
-        <img src={buildPlayerPhotoUrl(serverUrl, roomCode, player.id, player.photoVersion)} alt={`${player.displayName}'s photo`} />
-      )}
+      <PlayerPortrait player={player} roomCode={roomCode} alt={`${player.displayName}'s photo`} />
     </div>
     <div className="player-details">
       <strong>{player.displayName}</strong>
-      <span><i className="player-dot" aria-hidden="true" />{player.connectionState}</span>
-      {player.lifeState === "eliminated" ? <em>Eliminated</em> : null}
+      <span><i className="player-dot" aria-hidden="true" />{danish ? (player.connectionState === "connected" ? "Forbundet" : "Mistet forbindelse") : player.connectionState}</span>
+      {player.lifeState === "eliminated" ? <em>Ude</em> : null}
     </div>
   </li>
 );
 
-const GameView = ({
-  lobby,
-  busy,
-  error,
-  onStartVoting,
-}: {
+export const GameView = (props: {
   lobby: PublicLobbyProjection;
   busy: boolean;
   error: string;
   onStartVoting: () => void;
 }) => {
+  const { lobby } = props;
   const game = lobby.game!;
-  const deadline = "deadline" in game ? game.deadline : undefined;
-  const countdown = useCountdown(deadline);
-  const title =
-    game.phase === "night-actions" || game.phase === "night-result"
-      ? "Night"
-      : game.phase === "morning"
-        ? "Morning"
-        : game.phase === "discussion"
-          ? "Discussion"
-          : game.phase === "voting"
-            ? "Voting"
-            : game.phase === "vote-result"
-              ? "Vote result"
-              : "Game over";
-  return (
-    <div className="game-layout">
-      <section className="phase-card">
-        <p className="section-label">Round {game.round}</p>
-        <h2>{title}</h2>
-        {countdown != null ? <div className="countdown" aria-label={`${countdown} seconds remaining`}>{countdown}</div> : null}
-        {game.phase === "night-actions" || game.phase === "night-result" ? (
-          <p>Private actions are happening. The shared screen reveals no progress.</p>
-        ) : null}
-        {game.phase === "morning" || game.phase === "vote-result" ? (
-          <div className="public-announcement">{outcomeText(game.outcome)}</div>
-        ) : null}
-        {game.phase === "discussion" ? (
-          <>
-            <p>Talk to the room. The discussion is intentionally untimed.</p>
-            <button type="button" className="lock-button" onClick={onStartVoting} disabled={busy}>Start voting</button>
-          </>
-        ) : null}
-        {game.phase === "voting" ? <p>Every living player votes privately. No live progress or tally is shown.</p> : null}
-        {game.phase === "result" ? (
-          <div className="public-announcement">
-            {game.winner === "murderers" ? "The Murderers win." : "The non-Murderers win."}
+  const countdown = useCountdown("deadline" in game ? game.deadline : undefined);
+  const notice = { ...props, countdown };
+  // The plain roster has no size limit. It also takes over if the village art cannot be shown.
+  const roster = (
+    <main className="host-shell" lang="da">
+      <div className="game-layout">
+        <PhaseNotice {...notice} />
+        <section className="players-card">
+          <div className="players-heading">
+            <div><p className="section-label">I live</p><h2>Spillere</h2></div>
+            <strong>{lobby.players.filter((player) => player.lifeState === "alive").length}</strong>
           </div>
-        ) : null}
-        {error ? <p className="error" role="alert">{error}</p> : null}
-      </section>
-      <section className="players-card">
-        <div className="players-heading">
-          <div><p className="section-label">Public roster</p><h2>Players</h2></div>
-          <strong>{lobby.players.filter((player) => player.lifeState === "alive").length}</strong>
-        </div>
-        <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} />)}</ul>
-        {game.phase === "result" ? (
-          <div className="role-reveal">
-            <h3>Final roles</h3>
-            {game.reveal.map((player) => (
-              <p key={player.id}><strong>{player.displayName}</strong> — {roleDisplay[player.role]} · {player.lifeState}</p>
-            ))}
-          </div>
-        ) : null}
-      </section>
-    </div>
+          <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} danish />)}</ul>
+          {game.phase === "result" ? (
+            <div className="role-reveal">
+              <h3>Roller</h3>
+              {game.reveal.map((player) => (
+                <p key={player.id}><strong>{player.displayName}</strong> · {roleNames[player.role]}{player.lifeState === "eliminated" ? " · ude" : ""}</p>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      </div>
+    </main>
   );
+  return lobby.players.length > MAX_HOMES ? roster : <Village {...notice} fallback={roster} />;
 };
 
 export const App = () => {
@@ -203,6 +152,10 @@ export const App = () => {
     runHostCommand((done) => hostSocket.emit(HOST_CONFIGURE_ROLES_EVENT, { counts }, done));
   };
 
+  if (lobby?.game) {
+    return <GameView lobby={lobby} busy={busy} error={error} onStartVoting={() => runHostCommand((done) => hostSocket.emit(HOST_START_VOTING_EVENT, done))} />;
+  }
+
   return (
     <main className="host-shell">
       <header className="host-header">
@@ -219,8 +172,6 @@ export const App = () => {
           }} disabled={connectionState !== "connected" || isCreating}>{isCreating ? "Creating room…" : "Create room"}</button>
           {error ? <p className="error" role="alert">{error}</p> : null}
         </section>
-      ) : lobby.game ? (
-        <GameView lobby={lobby} busy={busy} error={error} onStartVoting={() => runHostCommand((done) => hostSocket.emit(HOST_START_VOTING_EVENT, done))} />
       ) : (
         <div className="lobby-layout">
           <section className="join-card" aria-label="Room joining information">

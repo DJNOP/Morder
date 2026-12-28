@@ -13,20 +13,34 @@ import {
   normalizeRoomCode,
   parseRoomQuery,
   removeRoomQueryFromUrl,
+  type GameCommandErrorCode,
   type PlayerGameCommandResult,
   type PlayerSession,
   type PrivatePlayerState,
+  type PublicGamePhase,
   type PublicOutcome,
-  type PublicPlayerIdentity,
   type RoomClosedNotice,
 } from "@morder/shared";
+import { ChoiceList, Portrait } from "./ChoiceList";
 import { preparePlayerPhoto } from "./photo-processing";
 import { clearStoredSession, readStoredSession, sessionToResume, storeSession, type StoredPlayerSession } from "./session-storage";
 import { playerSocket, serverUrl } from "./socket";
 
 type ConnectionState = "connecting" | "connected" | "disconnected" | "error";
 const INVALID_ROOM_LINK_MESSAGE = "This join link contains an invalid room code. Enter the code shown on the host.";
-const roleLabel = { civilian: "Civilian", murderer: "Murderer", doctor: "Doctor", sheriff: "Sheriff" } as const;
+const roleLabel = { civilian: "Borger", murderer: "Morder", doctor: "Læge", sheriff: "Sherif" } as const;
+const nightTask = { murderer: "Vælg et offer", doctor: "Vælg en, du vil beskytte", sheriff: "Vælg en, du vil undersøge" } as const;
+// The same moment names and titles as the shared screen.
+const momentLabel: Record<PublicGamePhase, string> = {
+  "night-actions": "Nat", "night-result": "Nat", morning: "Morgen", discussion: "Dag", voting: "Afstemning", "vote-result": "Resultat", result: "Slut",
+};
+const commandError: Partial<Record<GameCommandErrorCode, string>> = {
+  selection_confirmed: "Valget er låst og kan ikke skiftes.",
+  invalid_phase: "Tiden er gået.",
+  player_eliminated: "Du er ude af spillet.",
+  invalid_target: "Den person kan ikke vælges.",
+  selection_required: "Vælg en person først.",
+};
 
 const clearConsumedRoomQuery = () => {
   const nextUrl = removeRoomQueryFromUrl(window.location.href);
@@ -53,18 +67,12 @@ const useCountdown = (deadline?: number) => {
   return deadline == null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 };
 
-const outcomeText = (outcome: PublicOutcome) => {
-  if (outcome.kind === "eliminated") return `${outcome.player.displayName} was eliminated.`;
-  if (outcome.kind === "tie") return "The vote was tied. Nobody was eliminated.";
-  if (outcome.kind === "no-votes") return "No votes were cast. Nobody was eliminated.";
-  return "Nobody died.";
+const outcomeTitle = (outcome: PublicOutcome, morning: boolean) => {
+  if (outcome.kind === "eliminated") return `${outcome.player.displayName} er ${morning ? "død" : "stemt ud"}`;
+  if (outcome.kind === "tie") return "Stemmerne stod lige";
+  if (outcome.kind === "no-votes") return "Ingen stemte";
+  return "Ingen døde i nat";
 };
-
-const PlayerPhoto = ({ player, roomCode }: { player: PublicPlayerIdentity; roomCode: string }) => (
-  <div className="target-photo">
-    {player.photoVersion == null ? <span>{player.displayName.slice(0, 1).toUpperCase()}</span> : <img src={buildPlayerPhotoUrl(serverUrl, roomCode, player.id, player.photoVersion)} alt="" />}
-  </div>
-);
 
 export const GameScreen = ({ session, isLive, onState }: { session: PlayerSession; isLive: () => boolean; onState: (state: PrivatePlayerState) => void }) => {
   const game = session.game!;
@@ -75,6 +83,9 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
   const [expired, setExpired] = useState(countdown === 0);
   if (countdown === 0 && !expired) setExpired(true);
   const [error, setError] = useState("");
+  // Sent, but not acknowledged yet. The receipt keeps showing what the server last confirmed.
+  const [pending, setPending] = useState<string | null>(null);
+  const lastSent = useRef(0);
   const interactive = game.phase === "night-actions" && game.role !== "civilian" || game.phase === "voting";
   const candidates = interactive ? game.candidates : [];
   const ownSelection = interactive ? game.ownSelection : null;
@@ -85,7 +96,7 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
     if (!isLive()) return false;
     // Only private night views close by the phone's clock. The server alone closes voting.
     const closed = game.phase === "night-actions" && Date.now() >= game.deadline;
-    setError(closed ? "Selections are not open in this phase." : "");
+    setError(closed ? "Tiden er gået." : "");
     return !closed;
   };
   const onResult = () => {
@@ -93,51 +104,78 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
     return (result: PlayerGameCommandResult) => {
       if (playerSocket.id !== socketId) return;
       if (result.ok) onState(result.playerState);
-      else setError(result.error.message);
+      else setError(commandError[result.error.code] ?? result.error.message);
     };
   };
   const select = (targetPlayerId: string) => {
-    if (canAct()) playerSocket.emit(PLAYER_SELECT_TARGET_EVENT, { targetPlayerId }, onResult());
+    if (targetPlayerId === (pending ?? ownSelection) || !canAct()) return;
+    const sent = ++lastSent.current;
+    const finish = onResult();
+    setPending(targetPlayerId);
+    playerSocket.emit(PLAYER_SELECT_TARGET_EVENT, { targetPlayerId }, (result) => {
+      if (sent === lastSent.current) setPending(null);
+      finish(result);
+    });
   };
   const confirm = () => {
     if (canAct()) playerSocket.emit(PLAYER_CONFIRM_SELECTION_EVENT, onResult());
   };
 
-  if (game.phase === "eliminated") {
-    return <section className="confirmation-card game-card"><p className="section-label">Round {game.round}</p><h1>You are eliminated</h1><p>Follow the game on the shared screen.</p><div className="waiting waiting--locked">No more private actions or team information</div></section>;
-  }
-  if (game.phase === "result") {
-    return <section className="confirmation-card game-card"><p className="section-label">Game finished</p><h1>{game.winner === "murderers" ? "Murderers win" : "Non-Murderers win"}</h1><p>The shared screen shows the final role reveal.</p></section>;
-  }
+  const moment = momentLabel[game.phase === "eliminated" ? game.publicPhase : game.phase];
+  const heading = <p className="section-label">Runde {game.round} · {moment}</p>;
+  const calm = (title: string, line: string, person?: PublicOutcome & { kind: "eliminated" }) => (
+    <section className="game-screen calm" data-phase={game.phase}>
+      {heading}
+      {person ? <Portrait player={person.player} roomCode={session.roomCode} /> : null}
+      <h1>{title}</h1>
+      {line ? <p>{line}</p> : null}
+    </section>
+  );
+  const list = (kind: "vote" | "night") => (
+    <ChoiceList kind={kind} candidates={candidates} selfId={session.self.id} roomCode={session.roomCode} saved={ownSelection} pending={pending}
+      confirmed={confirmed} labelledBy="question" onSelect={select} onConfirm={confirm} />
+  );
+  const question = (title: string) => (
+    <div className="question"><h1 id="question">{title}</h1><div className="phone-time" role="timer">{countdown} sek.</div></div>
+  );
+
+  if (game.phase === "eliminated") return calm("Du er ude", "Følg med på fællesskærmen.");
+  if (game.phase === "result") return calm(game.winner === "murderers" ? "Morderne vinder" : "Byen vinder", "Se rollerne på fællesskærmen.");
   if (game.phase === "night-actions" && !expired) {
+    const role = <div className="private-panel"><span>Din rolle</span><strong>{roleLabel[game.role]}</strong></div>;
+    if (game.role === "civilian") {
+      return <section className="game-screen calm" data-phase={game.phase}>{heading}{question("Byen sover")}{role}<p>Vent på morgenen. Hold telefonen for dig selv.</p></section>;
+    }
+    const nameOf = (id: string) => id === session.self.id ? session.self.displayName : candidates.find((candidate) => candidate.id === id)?.displayName ?? "valgt";
     return (
-      <section className="confirmation-card game-card night-card">
-        <p className="section-label">Round {game.round}</p><h1>Night</h1><div className="phone-countdown">{countdown}</div>
-        <div className="private-panel"><span>Your private role</span><strong>{roleLabel[game.role]}</strong></div>
-        {game.role === "civilian" ? <p>The night is in progress. Keep your phone private and wait for morning.</p> : (
-          <>
-            <p>{game.role === "murderer" ? "Agree on one non-Murderer to kill." : game.role === "doctor" ? "Agree on one living player to protect." : "Agree on one player to investigate."}</p>
-            <div className="teammates"><strong>Your living team</strong><p>{game.teammates.length ? game.teammates.map((player) => player.displayName).join(", ") : "You are the only living member."}</p></div>
-            <div className="target-grid">{candidates.map((candidate) => <button type="button" key={candidate.id} className={`target-card ${ownSelection === candidate.id ? "target-card--selected" : ""}`} onClick={() => select(candidate.id)} disabled={confirmed}><PlayerPhoto player={candidate} roomCode={session.roomCode} /><span>{candidate.displayName}</span></button>)}</div>
-            <div className="team-selections"><strong>Team selections</strong>{game.teamSelections.map((selection) => <p key={selection.player.id}>{selection.player.displayName}: {selection.targetPlayerId ? selection.targetPlayerId === session.self.id ? session.self.displayName : candidates.find((candidate) => candidate.id === selection.targetPlayerId)?.displayName ?? "selected" : "no selection"}{selection.confirmed ? " · confirmed" : ""}</p>)}</div>
-            <button type="button" className="save-photo-button" onClick={confirm} disabled={!ownSelection || confirmed}>{confirmed ? "Confirmed" : "Confirm selection"}</button>
-          </>
-        )}
-        {error ? <p className="error">{error}</p> : null}
+      <section className="game-screen" data-phase={game.phase}>
+        {heading}{question(nightTask[game.role])}{role}
+        {game.teammates.length ? (
+          <div className="team-selections">
+            <strong>Dit hold skal vælge den samme</strong>
+            {game.teamSelections.filter(({ player }) => player.id !== session.self.id).map((selection) => <p key={selection.player.id}>{selection.player.displayName}: {selection.targetPlayerId ? nameOf(selection.targetPlayerId) : "har ikke valgt"}{selection.confirmed ? " · låst" : ""}</p>)}
+          </div>
+        ) : null}
+        {error ? <p className="error" role="alert">{error}</p> : null}
+        {list("night")}
       </section>
     );
   }
   // An expired night view falls back to the neutral text, even if the next state is late.
   if (game.phase === "night-actions" || game.phase === "night-result") {
-    return <section className="confirmation-card game-card night-card"><p className="section-label">Round {game.round}</p><h1>Night</h1><div className="phone-countdown">{expired ? 0 : countdown}</div>{!expired && "investigation" in game ? <div className="private-panel"><span>Private Sheriff result</span><strong>{game.investigation.player.displayName} is a {roleLabel[game.investigation.role]}.</strong></div> : <p>The night is still in progress. Keep your phone private.</p>}</section>;
+    return !expired && "investigation" in game
+      ? <section className="game-screen calm" data-phase={game.phase}>{heading}<h1>Byen sover</h1><div className="private-panel"><span>Kun du kan se dette</span><strong>{game.investigation.player.displayName} er {roleLabel[game.investigation.role]}</strong></div></section>
+      : calm("Byen sover", "Vent på morgenen. Hold telefonen for dig selv.");
   }
   if (game.phase === "voting") {
-    return <section className="confirmation-card game-card"><p className="section-label">Round {game.round}</p><h1>Voting</h1><div className="phone-countdown">{countdown}</div><p>Select one living player. Your latest choice counts at the deadline even without Confirm.</p><div className="target-grid">{game.candidates.map((candidate) => <button type="button" key={candidate.id} className={`target-card ${game.ownSelection === candidate.id ? "target-card--selected" : ""}`} onClick={() => select(candidate.id)} disabled={game.confirmed}><PlayerPhoto player={candidate} roomCode={session.roomCode} /><span>{candidate.displayName}</span></button>)}</div><button type="button" className="save-photo-button" onClick={confirm} disabled={!game.ownSelection || game.confirmed}>{game.confirmed ? "Vote confirmed" : "Confirm vote"}</button>{error ? <p className="error">{error}</p> : null}</section>;
+    return <section className="game-screen" data-phase={game.phase}>{heading}{question("Hvem skal ud?")}{error ? <p className="error" role="alert">{error}</p> : null}{list("vote")}</section>;
   }
-  if (game.phase === "discussion") {
-    return <section className="confirmation-card game-card day-card"><p className="section-label">Round {game.round}</p><h1>Discussion</h1><p>Talk to the room. Keep your phone down.</p><div className="waiting">The host will start voting when the room is ready.</div></section>;
-  }
-  return <section className="confirmation-card game-card day-card"><p className="section-label">Round {game.round}</p><h1>{game.phase === "morning" ? "Morning" : "Vote result"}</h1><div className="phone-countdown">{countdown}</div><p>{outcomeText(game.outcome)}</p><div className="waiting">Follow the public result on the shared screen.</div></section>;
+  if (game.phase === "discussion") return calm("Tal sammen", "Læg telefonen fra dig.");
+  return calm(
+    outcomeTitle(game.outcome, game.phase === "morning"),
+    game.outcome.kind === "tie" || game.outcome.kind === "no-votes" ? "Ingen er stemt ud." : "",
+    game.outcome.kind === "eliminated" ? game.outcome : undefined,
+  );
 };
 
 export const App = () => {
@@ -281,19 +319,23 @@ export const App = () => {
 
   const savedPhotoUrl = session?.self.photoVersion == null ? "" : buildPlayerPhotoUrl(serverUrl, session.roomCode, session.self.id, session.self.photoVersion);
   const visiblePhotoUrl = previewUrl || savedPhotoUrl;
+  const inGame = Boolean(session?.game);
+  const inGameMessage = connectionState === "connected" ? (isRestoring ? "Finder din plads …" : "Forbundet") : connectionMessage.includes("Reload") ? "Åbnet et andet sted. Genindlæs siden." : "Ingen forbindelse. Prøver igen …";
   return (
-    <main className="player-shell">
-      <header><p className="eyebrow">Morder</p><div className={`connection connection--${connectionState}`} role="status"><span aria-hidden="true" />{connectionMessage}</div></header>
+    <main className={`player-shell${inGame ? " player-shell--game" : ""}`} lang={inGame ? "da" : undefined}>
+      <header><p className="eyebrow">Morder</p><div className={`connection connection--${connectionState}`} role="status"><span aria-hidden="true" />{inGame ? inGameMessage : connectionMessage}</div></header>
       {/* Kept mounted during a lobby reconnect: opening the camera can suspend the page and drop the connection. */}
       {session?.roomStatus === "open" ? <><input ref={cameraInputRef} hidden type="file" accept="image/*" capture="user" onChange={(event) => void preparePhoto(event)} /><input ref={galleryInputRef} hidden type="file" accept="image/*" onChange={(event) => void preparePhoto(event)} /></> : null}
-      {isRestoring ? (
+      {isRestoring && inGame ? (
+        <section className="game-screen calm"><h1>Venter på forbindelse</h1><p>Dit spil er skjult, indtil telefonen er tilbage i rummet.</p></section>
+      ) : isRestoring ? (
         <section className="confirmation-card"><p className="section-label">Player connection</p><h1>Waiting for connection</h1><div className="waiting">Your view stays hidden until this phone is back in the room.</div></section>
       ) : !session ? (
         <section className="join-card"><div><p className="section-label">Player connection</p><h1>Join the room</h1><p>Enter the name that should appear on the shared screen.</p></div><form onSubmit={joinRoom}><label>Room code<input name="roomCode" value={roomCode} onChange={(event) => { setRoomCode(event.target.value.toUpperCase().slice(0, 4)); setJoinError(""); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={4} placeholder="ABCD" required /></label><label>Display name<input name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" maxLength={DISPLAY_NAME_MAX_LENGTH} placeholder="Your name" autoFocus={initialRoomQuery.status === "valid"} required /></label><button type="submit" disabled={connectionState !== "connected" || isJoining}>{isJoining ? "Joining…" : "Join room"}</button></form>{joinError ? <p className="error">{joinError}</p> : null}<p className="privacy-note">This creates a temporary room identity in this browser, not an account.</p></section>
       ) : session.game ? <GameScreen key={`${session.game.round}:${session.game.phase}`} session={session} isLive={isLive} onState={applyState} /> : (
         <section className="confirmation-card"><p className="section-label">Joined room {session.roomCode}</p><h1>{session.self.displayName}</h1><div className="photo-preview">{visiblePhotoUrl ? <img src={visiblePhotoUrl} alt="Your player photo" /> : <span>{session.self.displayName.slice(0, 1).toUpperCase()}</span>}</div>{session.roomStatus === "open" ? <><p>Add a quick photo so everyone can recognize you. It stays only in this room and is optional.</p><div className="photo-actions"><button type="button" onClick={() => cameraInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Take photo</button><button type="button" className="secondary-button" onClick={() => galleryInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Choose photo</button></div>{preparedPhoto ? <button type="button" className="save-photo-button" onClick={() => void uploadPhoto()} disabled={isUploadingPhoto}>{isUploadingPhoto ? "Saving…" : "Save photo"}</button> : null}{isPreparingPhoto ? <p className="photo-status">Preparing photo…</p> : null}{photoStatus ? <p className="photo-status">{photoStatus}</p> : null}{photoError ? <p className="error">{photoError}</p> : null}<div className="waiting">Waiting for the host to lock the roster</div></> : <><p>The roster is locked. Waiting for the host to configure and start the game.</p><div className="waiting waiting--locked">Roster locked · waiting</div></>}</section>
       )}
-      <footer>Room server: {serverUrl}</footer>
+      {inGame ? null : <footer>Room server: {serverUrl}</footer>}
     </main>
   );
 };

@@ -160,3 +160,20 @@ acted. The host exposes no completion progress, consensus, selections, or
 ballots. During daytime phases all living phones use the same secret-free
 presentation; eliminated players receive no new team or action information.
 These rules are deliberately provisional until the first social playtest.
+
+## D-011 — Living village and phone choice list
+
+- **Date:** 2026-12-28
+- **Status:** Accepted direction for the local playtest; physical acceptance pending
+
+During a game the shared screen shows a small harbour town:
+
+- **Torvet:** the homes stand around an open square, in public join order.
+- **Physical reactions (variant B):** the townspeople walk out in the morning and react
+  with their bodies to public outcomes. Private actions, votes and reconnects never
+  change the picture or sound.
+- **Phone list:** night choices and votes use one compact list with photo and name. The
+  receipt shows only what the server has saved. Locking stays optional.
+- **Photos:** the optional room photos from D-008 are also shown on the player's home,
+  in public outcomes and in the phone list. An initial replaces a missing photo. The
+  townspeople never get a player's face, and photo lifetime is unchanged.
