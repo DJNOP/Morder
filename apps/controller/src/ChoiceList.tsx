@@ -31,8 +31,9 @@ export interface ChoiceListProps {
 }
 
 /**
- * One list with a fixed receipt. A saved choice always counts. A vote may also be locked;
- * the Nattevagt takes one tap and looks the same for every role.
+ * One list with a fixed receipt. A saved choice always counts. A vote may also be locked, and
+ * is never named or marked on the screen: only `aria-pressed` tells its owner which it is.
+ * The Nattevagt takes one tap, shows its choice, and looks the same for every role.
  */
 export const ChoiceList = ({ kind, candidates, selfId, roomCode, saved, pending, confirmed, labelledBy, onSelect, onConfirm }: ChoiceListProps) => {
   const nameOf = (id: string) => {
@@ -41,27 +42,29 @@ export const ChoiceList = ({ kind, candidates, selfId, roomCode, saved, pending,
   };
   const vote = kind === "vote";
   const receipt: Receipt = pending ? "pending" : confirmed ? "locked" : saved ? "saved" : "none";
-  const title = saved ? `${vote ? "Din stemme" : "Dit valg"}: ${nameOf(saved)}` : vote ? "Du har ikke stemt" : "Du har ikke valgt";
-  const detail = {
-    none: vote ? "Tryk på et navn." : "Tryk på et hus.",
-    pending: `${saved ? "Skifter til" : "Sender"} ${pending ? nameOf(pending) : ""} …`,
-    saved: `Tryk på et andet ${vote ? "navn" : "hus"} for at skifte.`,
-    locked: "Låst.",
-  }[receipt];
+  const [title, detail] = vote ? {
+    none: ["Du har ikke stemt", "Tryk på et navn."],
+    pending: ["Gemmer …"],
+    saved: ["Stemme gemt", "Tryk på et andet navn for at skifte."],
+    locked: ["Stemme låst"],
+  }[receipt] : [
+    saved ? `Dit valg: ${nameOf(saved)}` : "Du har ikke valgt",
+    pending ? `${saved ? "Skifter til" : "Sender"} ${nameOf(pending)} …` : saved ? "Tryk på et andet hus for at skifte." : "Tryk på et hus.",
+  ];
   return (
     <>
       <div className="choice-list" role="group" aria-labelledby={labelledBy}>
         {candidates.map((candidate) => (
           <button type="button" key={candidate.id} className="choice" aria-pressed={saved === candidate.id} disabled={confirmed}
-            data-candidate-id={candidate.id} data-pending={pending === candidate.id || undefined} onClick={() => onSelect(candidate.id)}>
+            data-candidate-id={candidate.id} data-pending={(!vote && pending === candidate.id) || undefined} onClick={() => onSelect(candidate.id)}>
             <Portrait player={candidate} roomCode={roomCode} />
             <span className="choice-name">{"number" in candidate ? <small>Hus {candidate.number} </small> : null}{nameOf(candidate.id)}</span>
-            <span className="choice-mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 5 20 19M19 4 5 20" /></svg></span>
+            {vote ? null : <span className="choice-mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 5 20 19M19 4 5 20" /></svg></span>}
           </button>
         ))}
       </div>
       <div className="receipt" data-receipt={receipt} data-saved-id={saved ?? undefined}>
-        <p role="status"><strong>{title}</strong><span>{detail}</span></p>
+        <p role="status"><strong>{title}</strong>{detail ? <span>{detail}</span> : null}</p>
         {vote && receipt === "saved" ? <button type="button" onClick={onConfirm}>Lås stemme</button> : null}
       </div>
     </>
