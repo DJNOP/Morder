@@ -132,7 +132,7 @@ confusion, timing friction, or local-network problems.
   | Night (both phases) | Byen sover. Se på telefonen. | Choose one house, then wait for the morning |
   | Morning | One result: who died, or nobody | The same result |
   | Discussion | Tal sammen, the host's button, and the time if a length is set | Put the phone away |
-  | Voting | Stem på din telefon, and the time | Choose in the list; the latest saved choice counts, locked or not |
+  | Voting | Stem på din telefon, and the time | Choose in the list; the latest saved choice counts, locked or not. The phone then says only that the vote is saved or locked |
   | Vote result and end | The public outcome, then winner and roles | The same outcome, then the winner |
 
 - Phase clock (unmerged candidate on `codex/morder-phase-countdown`, on top of the harbour
@@ -154,6 +154,16 @@ confusion, timing friction, or local-network problems.
   - **Long lists:** the title and the time stay at the top of the Nattevagt and the vote.
   - This replaces the "Clock skew" limit and the "phone's own clock" wording in
     [Night privacy](NIGHT-PRIVACY.md). The server still decides whether an action counts.
+- Anonymous vote (unmerged candidate on `codex/morder-anonymous-vote`, on top of the phase
+  clock): a saved vote can no longer be read over a shoulder.
+  - **Receipt:** "Gemmer …", then "Stemme gemt" with "Lås stemme", then "Stemme låst". It
+    never names the person, also after a change or a reconnect.
+  - **List:** no row is marked, and the ballot has no tick boxes. After locking, all rows
+    are dimmed alike. The choice is still given to the voter's own screen reader.
+  - **Limits:** someone who watches the tap can still see where it lands, and the usual
+    keyboard focus ring stays. A voter who forgets the choice can tap a name again.
+  - The Nattevagt still names and marks its choice. Server, vote rules and shared screen
+    are unchanged.
 - The village's development-only test surface is `window.__morderScene` with
   `?scene-test=1`: `snapshot()` and `seek(seconds)` in the visible public phase. It
   is removed when the game view closes and is not part of a production build.
@@ -186,6 +196,7 @@ confusion, timing friction, or local-network problems.
 | Living village (2026-12-28) | Draft PR #12. On the original verified source, 127 tests, all four typechecks, and the production build passed. Nine synthetic Socket.IO games at 7, 14 and 16 players verified the public rendering, relative cue times and audio samples. Public outcomes changed the scene and sound. QR, a room photo, an unlocked vote after a phone reconnect, and the final reveal were checked in browsers. A physical-device playtest remains open. |
 | Harbour round (2026-12-28) | Draft candidate stacked on PR #12. After the latest corrections 156 tests passed (29 controller, 53 host, 68 server, 6 shared), and all four typechecks and the production build passed. Tests cover the night screens across roles, bounded team text for the largest teams in a 16-player room, stable house numbers, one-tap choice, reconnect, deadline refusal, unchanged public state after private actions, phase lengths, and appearance guards. Independent browser play on the reviewed runtime source covered nine rounds with 7, 14 and 16 players. Night choices and votes were accepted from the phone interface, including reconnect checks. Different private actions with the same public outcome matched the TV phase, movement and audio samples. The 16-player scene was captured and reviewed at 720p. Physical viewing distance and seated-phone observations remain open. |
 | Phase clock (2026-12-28) | Candidate: 181 tests passed (36 controller, 53 host, 70 server, 22 shared). All four typechecks and the production build passed. Tests cover a phone clock 45 seconds behind and ahead, wall-clock changes, late, invalid and unevenly delayed replies, replies from a lost connection, the neutral view without a sample, and the unchanged deadline after a reconnect over Socket.IO. The first version (`1937620`) passed independent browser checks of clocks 45 seconds off, reconnect, the vote, and scrolling and keyboard focus at 320 and 390 pixels. That review also found that private views closed late when only the reply was delayed. The correction is covered by automated tests and awaits a new browser check. |
+| Anonymous vote (2026-12-28) | Candidate: 185 tests passed (40 controller, 53 host, 70 server, 22 shared). All four typechecks and the production build passed. Tests cover the receipt and the rows while saving, saved, changed and locked, a vote the server already holds, and the unchanged Nattevagt choice. The new phone view has not yet been checked in a browser or on a physical phone. |
 | Production build | `npm.cmd run build` passed for shared, server, host, and controller. |
 | Root development command | `npm.cmd run dev` launched server, host, and player services on the documented ports. |
 | Windows launcher lifecycle | Verified stopped → Start → duplicate Start → Stop → harmless Stop → Start again. The host opened at `http://localhost:5183/`, all three endpoints responded, session metadata was cleaned, all Morder ports were released, and an unrelated Node process remained running. |
