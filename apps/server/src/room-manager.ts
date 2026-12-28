@@ -32,6 +32,7 @@ import {
   toPlayerGameProjection,
   toPublicGameProjection,
   validateRoleCounts,
+  type GameCommandOutcome,
   type GameState,
 } from "./game-engine.js";
 import { generateRoomCode } from "./room-code.js";
@@ -217,7 +218,9 @@ export class RoomManager {
     player.socketId = playerSocketId;
     player.connected = true;
     this.playerBySocket.set(playerSocketId, locator);
-    this.emitLobbyUpdated(room);
+    // If the phase timer is late, catch up before restoring a view. The old socket is already
+    // detached, and the transition publishes the lobby itself.
+    if (!this.advanceIfDue(room)) this.emitLobbyUpdated(room);
     return { result: { ok: true, session: this.toPlayerSession(room, player) }, replacedSocketId };
   }
 
@@ -304,23 +307,19 @@ export class RoomManager {
   }
 
   selectGameTarget(playerSocketId: string, targetPlayerId: string): PlayerGameCommandResult {
-    const context = this.playerContext(playerSocketId);
-    if (!context) return { ok: false, error: { code: "not_joined", message: "Join the room before making a selection." } };
-    if (!context.room.game) return { ok: false, error: { code: "game_not_started", message: "The game has not started." } };
-    const outcome = selectTarget(context.room.game, context.player.id, targetPlayerId);
-    if (!outcome.ok) return outcome;
-    this.emitPlayerStates(context.room);
-    return { ok: true, playerState: this.toPrivatePlayerState(context.room, context.player) };
+    return this.applyPrivateAction(
+      playerSocketId,
+      { notJoined: "Join the room before making a selection.", closed: "Selections are not open in this phase." },
+      (game, playerId) => selectTarget(game, playerId, targetPlayerId),
+    );
   }
 
   confirmGameSelection(playerSocketId: string): PlayerGameCommandResult {
-    const context = this.playerContext(playerSocketId);
-    if (!context) return { ok: false, error: { code: "not_joined", message: "Join the room before confirming." } };
-    if (!context.room.game) return { ok: false, error: { code: "game_not_started", message: "The game has not started." } };
-    const outcome = confirmSelection(context.room.game, context.player.id);
-    if (!outcome.ok) return outcome;
-    this.emitPlayerStates(context.room);
-    return { ok: true, playerState: this.toPrivatePlayerState(context.room, context.player) };
+    return this.applyPrivateAction(
+      playerSocketId,
+      { notJoined: "Join the room before confirming.", closed: "There is no active selection to confirm." },
+      confirmSelection,
+    );
   }
 
   getPlayerPhoto(roomCode: string, playerId: string): StoredPlayerPhoto | null {
@@ -373,20 +372,55 @@ export class RoomManager {
     return locator && room && player && player.socketId === playerSocketId ? { room, player } : null;
   }
 
+  private applyPrivateAction(
+    playerSocketId: string,
+    messages: { notJoined: string; closed: string },
+    apply: (game: GameState, playerId: string) => GameCommandOutcome,
+  ): PlayerGameCommandResult {
+    const context = this.playerContext(playerSocketId);
+    if (!context) return { ok: false, error: { code: "not_joined", message: messages.notJoined } };
+    const { room, player } = context;
+    const { game } = room;
+    if (!game) return { ok: false, error: { code: "game_not_started", message: "The game has not started." } };
+    // The clock closes the window, not the timer callback, which may run late.
+    // Reject without advancing: a private action must never move the public phase.
+    if (game.deadline != null && this.now() >= game.deadline) {
+      return { ok: false, error: { code: "invalid_phase", message: messages.closed } };
+    }
+    const actor = game.players.get(player.id);
+    const selection = actor?.selection;
+    const confirmed = actor?.confirmed;
+    const outcome = apply(game, player.id);
+    if (!outcome.ok) return outcome;
+    // The actor gets the ACK. Only living teammates may see the change, and only at night.
+    if (game.phase === "night-actions" && (actor?.selection !== selection || actor?.confirmed !== confirmed)) {
+      this.emitPlayerStates(room, (recipient) => {
+        const teammate = game.players.get(recipient.id);
+        return recipient.id !== player.id && teammate?.alive === true && teammate.role === actor?.role;
+      });
+    }
+    return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
+  }
+
   private scheduleNextTransition(room: RoomRecord) {
     this.clearRoomTimer(room);
     const deadline = room.game?.deadline;
     if (deadline == null || !this.schedule) return;
-    room.timer = this.schedule(() => {
+    const timer = this.schedule(() => {
+      // Ignore a callback that has been cancelled or superseded.
+      if (room.timer !== timer) return;
       room.timer = null;
-      if (!room.game || room.game.deadline !== deadline) return;
-      if (!advanceTimedPhase(room.game, this.now())) {
-        this.scheduleNextTransition(room);
-        return;
-      }
-      this.emitRoomStateUpdated(room);
-      this.scheduleNextTransition(room);
+      // A timer can also fire slightly early; then wait out the remainder.
+      if (!this.advanceIfDue(room)) this.scheduleNextTransition(room);
     }, Math.max(0, deadline - this.now()));
+    room.timer = timer;
+  }
+
+  private advanceIfDue(room: RoomRecord) {
+    if (!room.game || !advanceTimedPhase(room.game, this.now())) return false;
+    this.emitRoomStateUpdated(room);
+    this.scheduleNextTransition(room);
+    return true;
   }
 
   private clearRoomTimer(room: RoomRecord) {
@@ -475,9 +509,9 @@ export class RoomManager {
     return bytes.byteLength >= 5 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
   }
 
-  private emitPlayerStates(room: RoomRecord) {
+  private emitPlayerStates(room: RoomRecord, includes: (player: PlayerRecord) => boolean = () => true) {
     for (const player of room.players.values()) {
-      if (!player.socketId) continue;
+      if (!player.socketId || !includes(player)) continue;
       this.emit({ type: "player-state-updated", playerSocketId: player.socketId, playerState: this.toPrivatePlayerState(room, player) });
     }
   }

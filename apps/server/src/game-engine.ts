@@ -143,17 +143,21 @@ export const createGame = (
     ...Array<GameRole>(counts.sheriff).fill(GAME_ROLES.sheriff),
     ...Array<GameRole>(counts.civilian).fill(GAME_ROLES.civilian),
   ];
-  const assignedSources = shuffled(sources, random);
+  const roleById = new Map(
+    shuffled(sources, random).map((source, index) => [source.id, roles[index]!]),
+  );
+  // Insert in join order: every projected list follows this Map, so the shuffled
+  // order would reveal the roles.
   const players = new Map<string, InternalGamePlayer>();
-  assignedSources.forEach((source, index) => {
+  for (const source of sources) {
     players.set(source.id, {
       ...source,
-      role: roles[index]!,
+      role: roleById.get(source.id)!,
       alive: true,
       selection: null,
       confirmed: false,
     });
-  });
+  }
   const game: GameState = {
     phase: "night-actions",
     round: 1,
