@@ -8,50 +8,8 @@ phone for private information and actions.
 
 ## Current state
 
-M1, the complete initial four-role ruleset, is implemented and technically
-verified:
-
-- one command starts the host, phone/player client, and Socket.IO server;
-- Windows launchers start the stack, open the host when it is ready, and stop
-  only the tracked Morder process tree;
-- a host creates an ephemeral room with a short non-ambiguous code;
-- the host shows a locally generated QR code, room-specific LAN join URL, and
-  live public lobby;
-- players join with a validated display name;
-- a phone can take or choose a photo, preview a browser-normalized JPEG, upload
-  it through its authenticated Socket.IO session, and replace it while the
-  lobby is open;
-- the host shows temporary player photos separately from lightweight lobby
-  projections, with an initial fallback when no photo exists;
-- joins and connection changes appear on the host without a refresh;
-- a private reconnect capability restores the same player after refresh or a
-  brief connection loss instead of creating a duplicate;
-- multiple rooms are isolated, and the lobby has no four-player assumption;
-- the host receives an explicit public projection while each phone receives
-  only its own private session; and
-- the host can authoritatively lock the roster; new joins and photo changes are
-  then rejected while existing players may reconnect;
-- the host configures exact counts of Murderers, Doctors, Sheriffs, and
-  Civilians before starting;
-- the server assigns roles, validates targets, resolves full living-team
-  consensus, applies protection, runs Sheriff investigations, counts private
-  votes, eliminates players, and determines the winner;
-- fixed server-owned timers run night, Sheriff result, morning, voting, and
-  vote result phases without advancing early;
-- the shared screen receives no live roles, targets, consensus, Sheriff result,
-  or ballots; living daytime phones receive the same role-neutral projection;
-- current unconfirmed choices count at the deadline, confirmation locks a
-  choice, abstentions count as no vote, and a tied highest vote eliminates
-  nobody;
-- reconnect restores the current authorized game view and any current personal
-  selection; final roles are revealed on the shared screen only at game end;
-  and
-- host disconnect or server restart closes the ephemeral room and deletes its
-  in-memory photos.
-
-The single next task is the first real social playtest. There is still no
-persistent storage, account system, matchmaking, deployment platform, or role
-system beyond the four initial roles.
+Use the [current status](docs/STATUS.md) to find the playable version,
+what was verified, and the next playtest.
 
 ## Repository layout
 
@@ -169,15 +127,6 @@ four-role loop, private Sheriff result, public projection secrecy, a mid-vote
 reconnect, elimination, winner resolution, and final role reveal. It takes
 about 80 seconds because it uses the production timers.
 
-## Validation sequence
-
-1. **M0 — Multiplayer skeleton:** complete.
-2. **M1 — Complete initial playable ruleset:** implemented and technically
-   verified with Murderer, Doctor, Sheriff, and Civilian.
-3. **First real social playtest:** next; test social energy, interaction
-   leakage, comprehension, timing, network friction, and desire for another
-   round before expanding scope.
-
 ## Development workflow
 
 Start with the outcome agreed with Nicholas and the current product/decision
@@ -195,9 +144,9 @@ future roles are not implementation authority.
    checks, non-private evidence, uncertainty, and local test steps. Routine
    branches, scoped commits, non-force feature-branch pushes, and linked tracking
    updates are included unless explicitly local-only.
-4. Nicholas reviews and accepts, then authorises integration. Keep `Now` and add
-   a review-pending note while awaiting review; do not invent a column. Tests or
-   a draft PR do not authorise `Done`, issue closure, merge, or deployment.
+4. Record product acceptance separately from technical review. Keep `Now` while
+   acceptance is pending. Use the approved integration target and workflow for
+   scoped deliveries. Releases and deployment require separate authorisation.
 
 For UI work, establish the in-room player task and accepted information model.
 Reuse `START_MORDER.cmd` / `STOP_MORDER.cmd` and the existing smoke/validation
@@ -219,7 +168,6 @@ boundaries and stop at the agreed outcome.
 ## Project records
 
 - [Product](docs/PRODUCT.md) — durable purpose, experience principles, and scope.
-- [Status dashboard](docs/STATUS.md) — verified state, milestones, and one next task.
 - [GitHub Project: Morder Development](https://github.com/users/DJNOP/projects/3)
   — lightweight `Done` / `Now` / `Next` / `Later` roadmap.
 - [Decisions](docs/DECISIONS.md) — deliberately accepted choices.
