@@ -10,16 +10,21 @@
   contains the village, harbour round and synchronized phase clock. It
   predates the anonymous-ballot change.
 - #15 passed 185 tests, type checking and production builds. Browser checks
-  covered the TV, private ballot at two phone widths, and 15 synthetic
-  Socket.IO rounds. An earlier physical same-Wi-Fi check covered QR joining
+  covered the TV and private ballot at two phone widths. A separate set of 15
+  synthetic Socket.IO rounds checked privacy. An earlier physical same-Wi-Fi
+  check covered QR joining
   and photo onboarding. A full in-room round on the current version is pending.
 
-Check `git rev-parse --show-toplevel`, `git branch --show-current` and
-`git rev-parse HEAD` before using the checks below. Run
-`git diff --name-only f545f9829a289e1e7993a1b7bdff72cfc6e86bef HEAD -- apps packages scripts`
-to confirm that a documentation-only descendant has the same runtime.
-A missing baseline commit or changed runtime paths means the results above
-do not establish the version you are running.
+Check `git rev-parse --show-toplevel`, `git branch --show-current`,
+`git rev-parse HEAD` and `git status --short` before using the checks below.
+For a clean documentation-only descendant, the following must list no files.
+
+```powershell
+git diff --name-only f545f9829a289e1e7993a1b7bdff72cfc6e86bef HEAD -- . ':(exclude)README.md' ':(exclude)docs/STATUS.md'
+```
+
+A missing baseline commit, a dirty checkout or a changed runtime requires
+fresh verification.
 
 ## Focused checks
 

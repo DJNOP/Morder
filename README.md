@@ -37,13 +37,8 @@ The simplest local workflow is:
 1. Double-click `START_MORDER.cmd` in the repository root.
 2. Wait for the shared host to open automatically at
    [http://localhost:5183](http://localhost:5183).
-3. Select **Create room**, then let phones scan the displayed QR code.
-4. Each player enters a name, joins, and uses **Take photo** or **Choose photo**.
-5. The player previews and saves the photo; the host lobby updates immediately.
-6. When everyone is present, the host selects **Lock roster**, configures the
-   four role counts, and selects **Start game**.
-7. Follow the phase instructions on the shared screen and phones.
-8. Double-click `STOP_MORDER.cmd` when finished.
+3. Follow [Join and start a round](#join-and-start-a-round).
+4. Double-click `STOP_MORDER.cmd` when finished.
 
 Start uses the existing `npm.cmd run dev` stack and waits until the server,
 host, and phone app are listening before opening the browser. Starting again
@@ -88,18 +83,20 @@ services and stays local.
 3. If using the terminal command, open the host at
    [http://localhost:5183](http://localhost:5183). The Windows launcher opens it
    automatically.
-4. Select **Create room**.
-5. Scan the displayed QR code with a phone camera, or open the displayed player
-   join URL. It uses the form
-   `http://<local-ip>:5184/?room=<room-code>` and prefills the room code.
-6. Enter a display name and join. The player should appear immediately on the
-   host.
-7. Take or choose a photo, check the preview, and save it. A player can replace
-   it until the host locks the roster.
-8. Select **Lock roster** on the host when onboarding is complete. Configure
-   the exact role counts, start the game, and follow the phase prompts.
-   Existing players can refresh/reconnect afterward, but new players and photo
-   changes are rejected.
+4. Follow [Join and start a round](#join-and-start-a-round).
+
+### Join and start a round
+
+1. On the shared screen, select **Opret rum**. Scan the QR code on each phone
+   or open the displayed join link on the same Wi-Fi.
+2. Enter a name, select **Deltag**, then choose a figure and clothing colour.
+   The player appears on the shared screen.
+3. For an optional portrait, open **Tilføj et billede (valgfrit)**, choose
+   **Tag billede** or **Vælg billede**, and select **Gem billede** after previewing.
+4. When everyone has joined, select **Alle er med**, set **Roller** and **Tider**,
+   then select **Start spillet**. Follow the instructions on the screen and phones.
+   Existing players can reconnect. The roster and portraits lock when the host
+   selects **Alle er med**.
 
 The Socket.IO server listens on `0.0.0.0:3101`; the host and player Vite servers
 listen on `0.0.0.0:5183` and `0.0.0.0:5184`. These Morder-specific ports avoid
