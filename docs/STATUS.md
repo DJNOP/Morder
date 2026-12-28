@@ -94,6 +94,11 @@ confusion, timing friction, or local-network problems.
   candidate correction keeps player lists in join order, because the previous order
   revealed the role deal. Rules, shared protocol, and UI are unchanged. Evidence and limits are in
   [Night privacy](NIGHT-PRIVACY.md).
+- Current-flow corrections (issue #10, unmerged candidate on
+  `codex/morder-room-flow`, stacked on the night-privacy candidate): a join link for
+  another room no longer resumes the stored room; the phone hides its private view on
+  connection loss and hides expired night views; and the roster cannot be locked with
+  fewer than two players. The three browser journeys passed with synthetic players. See D-009 and [Night privacy](NIGHT-PRIVACY.md).
 - A physical phone camera photo was uploaded from the uncommitted local build,
   appeared correctly oriented on the host, and remained visible when the host
   locked the roster. Independent browser checks verified pre-lock refresh,
@@ -117,6 +122,7 @@ confusion, timing friction, or local-network problems.
 | Automated tests | `npm.cmd test` passed: 3 controller tests, 1 host test, 44 server/domain/integration tests, and 6 shared tests (54 total). |
 | Night privacy slice (2026-12-28) | On the final candidate, 62 tests passed across all workspaces, including 8 focused night-privacy tests. All four typechecks passed. The loopback check, performance measurement and remaining browser and device checks are in [Night privacy](NIGHT-PRIVACY.md). |
 | Player order correction (2026-12-28) | Independently reviewed candidate: 67 tests passed across all workspaces, including 5 new role-order tests that failed before the fix. All four typechecks passed. |
+| Current-flow corrections (2026-12-28) | Candidate: 83 tests passed across all workspaces (18 controller, 1 host, 58 server, 6 shared), and all four typechecks passed. Reconnect, offline and clock-change behaviour on the phone is not covered by these tests. |
 | Production build | `npm.cmd run build` passed for shared, server, host, and controller. |
 | Root development command | `npm.cmd run dev` launched server, host, and player services on the documented ports. |
 | Windows launcher lifecycle | Verified stopped → Start → duplicate Start → Stop → harmless Stop → Start again. The host opened at `http://localhost:5183/`, all three endpoints responded, session metadata was cleaned, all Morder ports were released, and an unrelated Node process remained running. |
@@ -126,10 +132,7 @@ confusion, timing friction, or local-network problems.
 
 ## Next task
 
-Issue #8 continues after review of its first technical slice: visual alternatives
-for Nicholas to choose between, using the criteria in
-[Night privacy](NIGHT-PRIVACY.md), then rendered review. Physical acceptance stays
-part of the social playtest below. None of these has started.
+Issues #8 and #10 are technical review candidates. The current-flow candidate is stacked on the night-privacy candidate. Physical-device acceptance stays part of the social playtest below.
 
 ### First real social playtest
 

@@ -238,6 +238,7 @@ describe("RoomManager", () => {
       PLAYER_PHOTO_CONTENT_TYPE,
       jpeg(1),
     );
+    joinRoom(manager, "player-2", "Mary", "ABCD");
     expect(manager.lockRoom("host-1")).toMatchObject({
       ok: true,
       lobby: { roomStatus: "locked" },
@@ -263,7 +264,7 @@ describe("RoomManager", () => {
         self: { id: session.self.id, photoVersion: 1 },
       },
     });
-    expect(manager.getLobbyForHost("host-1")?.players).toHaveLength(1);
+    expect(manager.getLobbyForHost("host-1")?.players).toHaveLength(2);
 
     expect(
       manager.joinRoom("room-two-player", {
@@ -271,6 +272,38 @@ describe("RoomManager", () => {
         displayName: "Lin",
       }),
     ).toMatchObject({ ok: true, session: { roomStatus: "open" } });
+  });
+
+  it("refuses to lock fewer than two players without changing the room", () => {
+    const events: RoomManagerEvent[] = [];
+    const manager = createManager();
+    createRoom(manager);
+    manager.subscribe((event) => events.push(event));
+
+    expect(manager.lockRoom("host-1")).toMatchObject({ ok: false, error: { code: "lobby_empty" } });
+    expect(events).toEqual([]);
+
+    joinRoom(manager, "player-1", "Ada");
+    const before = manager.getLobbyForHost("host-1");
+    events.length = 0;
+    expect(manager.lockRoom("host-1")).toMatchObject({ ok: false, error: { code: "insufficient_players" } });
+    expect(events).toEqual([]);
+    expect(manager.getLobbyForHost("host-1")).toEqual(before);
+    expect(before?.roomStatus).toBe("open");
+
+    // A disconnected player keeps their place and still counts.
+    manager.handleDisconnect("player-1");
+    joinRoom(manager, "player-2", "Grace");
+    expect(manager.lockRoom("host-1")).toMatchObject({
+      ok: true,
+      lobby: {
+        roomStatus: "locked",
+        roleSetup: { valid: true, counts: { civilian: 1, murderer: 1, doctor: 0, sheriff: 0 } },
+      },
+    });
+    expect(
+      manager.joinRoom("player-3", { roomCode: "ABCD", displayName: "Lin" }),
+    ).toMatchObject({ ok: false, error: { code: "room_locked" } });
   });
 
   it("marks a disconnect and restores the same identity without expiring it", () => {

@@ -5,6 +5,8 @@ export interface ConnectionAuth { role: ConnectionRole; }
 export const ROOM_CODE_LENGTH = 4;
 export const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const DISPLAY_NAME_MAX_LENGTH = 24;
+/** The smallest roster the role rules can start: one Murderer and one other player. */
+export const MIN_PLAYERS_TO_LOCK = 2;
 export const PLAYER_PHOTO_CONTENT_TYPE = "image/jpeg" as const;
 export const PLAYER_PHOTO_MAX_BYTES = 400 * 1024;
 export const NIGHT_ACTION_DURATION_MS = 30_000;
@@ -155,7 +157,7 @@ export type JoinRoomErrorCode =
   | "not_authorized" | "already_joined" | "invalid_room_code" | "room_not_found"
   | "invalid_display_name" | "duplicate_display_name" | "room_locked" | "session_unavailable";
 export type ReconnectPlayerErrorCode = "not_authorized" | "already_joined" | "invalid_reconnect_token";
-export type LockRoomErrorCode = "not_authorized" | "room_not_found" | "lobby_empty" | "room_already_locked";
+export type LockRoomErrorCode = "not_authorized" | "room_not_found" | "lobby_empty" | "insufficient_players" | "room_already_locked";
 export type PlayerPhotoUploadErrorCode =
   | "not_authorized" | "not_joined" | "room_locked" | "invalid_photo_type"
   | "invalid_photo_data" | "photo_too_large";

@@ -421,6 +421,13 @@ describe("Morder lobby Socket.IO transport", () => {
     });
     await replacementLobby;
 
+    await expect(lockRoom(host)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "insufficient_players" },
+    });
+    const secondPlayer = await connectClient(server.url, CONNECTION_ROLES.player);
+    expectJoined(await joinRoom(secondPlayer, room.roomCode, "Mary"));
+
     const lockedPlayerState = waitForEvent<PrivatePlayerState>(
       player,
       PLAYER_STATE_EVENT,
@@ -529,6 +536,8 @@ describe("Morder lobby Socket.IO transport", () => {
     });
 
     await vi.waitFor(() => expect(originalDisconnect).toHaveBeenCalledOnce());
+    // Socket.IO clients never reconnect automatically after this reason.
+    expect(originalDisconnect.mock.calls[0]?.[0]).toBe("io server disconnect");
   });
 
   it("runs the four-role loop with authoritative public and private projections", async () => {

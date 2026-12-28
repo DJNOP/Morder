@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   DISPLAY_NAME_MAX_LENGTH,
   PLAYER_CONFIRM_SELECTION_EVENT,
@@ -13,6 +13,7 @@ import {
   normalizeRoomCode,
   parseRoomQuery,
   removeRoomQueryFromUrl,
+  type PlayerGameCommandResult,
   type PlayerSession,
   type PrivatePlayerState,
   type PublicOutcome,
@@ -20,7 +21,7 @@ import {
   type RoomClosedNotice,
 } from "@morder/shared";
 import { preparePlayerPhoto } from "./photo-processing";
-import { clearStoredSession, readStoredSession, storeSession } from "./session-storage";
+import { clearStoredSession, readStoredSession, sessionToResume, storeSession, type StoredPlayerSession } from "./session-storage";
 import { playerSocket, serverUrl } from "./socket";
 
 type ConnectionState = "connecting" | "connected" | "disconnected" | "error";
@@ -34,13 +35,22 @@ const clearConsumedRoomQuery = () => {
 };
 
 const useCountdown = (deadline?: number) => {
-  const [now, setNow] = useState(Date.now());
+  const [, refresh] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    if (!deadline) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(timer);
+    if (deadline == null) return;
+    const interval = window.setInterval(refresh, 250);
+    const expiry = window.setTimeout(refresh, Math.max(0, deadline - Date.now()));
+    // Timers are throttled or frozen in the background.
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      window.clearInterval(interval); window.clearTimeout(expiry);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
   }, [deadline]);
-  return deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
+  // Read the clock on every render, so a view that opens late is already expired. Zero means expired.
+  return deadline == null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
 };
 
 const outcomeText = (outcome: PublicOutcome) => {
@@ -56,23 +66,41 @@ const PlayerPhoto = ({ player, roomCode }: { player: PublicPlayerIdentity; roomC
   </div>
 );
 
-const GameScreen = ({ session, onState }: { session: PlayerSession; onState: (state: PrivatePlayerState) => void }) => {
+export const GameScreen = ({ session, isLive, onState }: { session: PlayerSession; isLive: () => boolean; onState: (state: PrivatePlayerState) => void }) => {
   const game = session.game!;
   const deadline = "deadline" in game ? game.deadline : undefined;
   const countdown = useCountdown(deadline);
+  // Once expired, stay expired: turning the phone clock back must not bring a night view back.
+  // This component is keyed by round and phase, so the next view starts fresh.
+  const [expired, setExpired] = useState(countdown === 0);
+  if (countdown === 0 && !expired) setExpired(true);
   const [error, setError] = useState("");
   const interactive = game.phase === "night-actions" && game.role !== "civilian" || game.phase === "voting";
   const candidates = interactive ? game.candidates : [];
   const ownSelection = interactive ? game.ownSelection : null;
   const confirmed = interactive ? game.confirmed : false;
 
+  // Socket.IO queues commands while offline, so nothing may be sent unless this view is still live.
+  const canAct = () => {
+    if (!isLive()) return false;
+    // Only private night views close by the phone's clock. The server alone closes voting.
+    const closed = game.phase === "night-actions" && Date.now() >= game.deadline;
+    setError(closed ? "Selections are not open in this phase." : "");
+    return !closed;
+  };
+  const onResult = () => {
+    const socketId = playerSocket.id;
+    return (result: PlayerGameCommandResult) => {
+      if (playerSocket.id !== socketId) return;
+      if (result.ok) onState(result.playerState);
+      else setError(result.error.message);
+    };
+  };
   const select = (targetPlayerId: string) => {
-    setError("");
-    playerSocket.emit(PLAYER_SELECT_TARGET_EVENT, { targetPlayerId }, (result) => result.ok ? onState(result.playerState) : setError(result.error.message));
+    if (canAct()) playerSocket.emit(PLAYER_SELECT_TARGET_EVENT, { targetPlayerId }, onResult());
   };
   const confirm = () => {
-    setError("");
-    playerSocket.emit(PLAYER_CONFIRM_SELECTION_EVENT, (result) => result.ok ? onState(result.playerState) : setError(result.error.message));
+    if (canAct()) playerSocket.emit(PLAYER_CONFIRM_SELECTION_EVENT, onResult());
   };
 
   if (game.phase === "eliminated") {
@@ -81,7 +109,7 @@ const GameScreen = ({ session, onState }: { session: PlayerSession; onState: (st
   if (game.phase === "result") {
     return <section className="confirmation-card game-card"><p className="section-label">Game finished</p><h1>{game.winner === "murderers" ? "Murderers win" : "Non-Murderers win"}</h1><p>The shared screen shows the final role reveal.</p></section>;
   }
-  if (game.phase === "night-actions") {
+  if (game.phase === "night-actions" && !expired) {
     return (
       <section className="confirmation-card game-card night-card">
         <p className="section-label">Round {game.round}</p><h1>Night</h1><div className="phone-countdown">{countdown}</div>
@@ -99,8 +127,9 @@ const GameScreen = ({ session, onState }: { session: PlayerSession; onState: (st
       </section>
     );
   }
-  if (game.phase === "night-result") {
-    return <section className="confirmation-card game-card night-card"><p className="section-label">Round {game.round}</p><h1>Night</h1><div className="phone-countdown">{countdown}</div>{"investigation" in game ? <div className="private-panel"><span>Private Sheriff result</span><strong>{game.investigation.player.displayName} is a {roleLabel[game.investigation.role]}.</strong></div> : <p>The night is still in progress. Keep your phone private.</p>}</section>;
+  // An expired night view falls back to the neutral text, even if the next state is late.
+  if (game.phase === "night-actions" || game.phase === "night-result") {
+    return <section className="confirmation-card game-card night-card"><p className="section-label">Round {game.round}</p><h1>Night</h1><div className="phone-countdown">{expired ? 0 : countdown}</div>{!expired && "investigation" in game ? <div className="private-panel"><span>Private Sheriff result</span><strong>{game.investigation.player.displayName} is a {roleLabel[game.investigation.role]}.</strong></div> : <p>The night is still in progress. Keep your phone private.</p>}</section>;
   }
   if (game.phase === "voting") {
     return <section className="confirmation-card game-card"><p className="section-label">Round {game.round}</p><h1>Voting</h1><div className="phone-countdown">{countdown}</div><p>Select one living player. Your latest choice counts at the deadline even without Confirm.</p><div className="target-grid">{game.candidates.map((candidate) => <button type="button" key={candidate.id} className={`target-card ${game.ownSelection === candidate.id ? "target-card--selected" : ""}`} onClick={() => select(candidate.id)} disabled={game.confirmed}><PlayerPhoto player={candidate} roomCode={session.roomCode} /><span>{candidate.displayName}</span></button>)}</div><button type="button" className="save-photo-button" onClick={confirm} disabled={!game.ownSelection || game.confirmed}>{game.confirmed ? "Vote confirmed" : "Confirm vote"}</button>{error ? <p className="error">{error}</p> : null}</section>;
@@ -113,6 +142,7 @@ const GameScreen = ({ session, onState }: { session: PlayerSession; onState: (st
 
 export const App = () => {
   const [initialRoomQuery] = useState(() => parseRoomQuery(window.location.search));
+  const [initialIdentity] = useState(() => sessionToResume(initialRoomQuery, readStoredSession()));
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [connectionMessage, setConnectionMessage] = useState("Connecting to the room server…");
   const [session, setSession] = useState<PlayerSession>();
@@ -120,26 +150,44 @@ export const App = () => {
   const [displayName, setDisplayName] = useState("");
   const [joinError, setJoinError] = useState(() => initialRoomQuery.status === "invalid" ? INVALID_ROOM_LINK_MESSAGE : "");
   const [isJoining, setIsJoining] = useState(false);
-  const [isRecovering, setIsRecovering] = useState(false);
+  // The phone has a place in a room, but no view authorised over the current connection.
+  const [isRestoring, setIsRestoring] = useState(initialIdentity !== null);
   const [preparedPhoto, setPreparedPhoto] = useState<Blob>();
   const [previewUrl, setPreviewUrl] = useState("");
   const [photoError, setPhotoError] = useState("");
   const [photoStatus, setPhotoStatus] = useState("");
   const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const identityRef = useRef<StoredPlayerSession | null>(initialIdentity);
+  const sessionSocketRef = useRef<string | undefined>(undefined);
   const sessionRef = useRef<PlayerSession | undefined>(undefined);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
+  // A view may be shown or acted on only over the connection that authorised it.
+  const isLive = () => playerSocket.connected && playerSocket.id === sessionSocketRef.current;
+
   const applyState = (state: PrivatePlayerState) => {
     const current = sessionRef.current;
-    if (!current || current.self.id !== state.self.id) return;
+    if (!isLive() || !current || current.roomCode !== state.roomCode || current.self.id !== state.self.id) return;
     const next = { ...state, reconnectToken: current.reconnectToken };
     sessionRef.current = next;
     setSession(next);
   };
+  const enterSession = (next: PlayerSession) => {
+    identityRef.current = { roomCode: next.roomCode, reconnectToken: next.reconnectToken };
+    sessionSocketRef.current = playerSocket.id;
+    sessionRef.current = next;
+    setSession(next); setIsRestoring(false); setJoinError(""); setConnectionMessage("Connected to room");
+    clearConsumedRoomQuery();
+  };
+  const leaveSession = (identity: StoredPlayerSession, reason: string, message: string) => {
+    clearStoredSession(identity);
+    identityRef.current = null; sessionSocketRef.current = undefined; sessionRef.current = undefined;
+    setSession(undefined); setIsRestoring(false); setPreparedPhoto(undefined);
+    setRoomCode(identity.roomCode); setJoinError(reason); setConnectionMessage(message);
+  };
 
-  useEffect(() => { sessionRef.current = session; }, [session]);
   useEffect(() => {
     if (!preparedPhoto) { setPreviewUrl(""); return; }
     const url = URL.createObjectURL(preparedPhoto);
@@ -148,40 +196,60 @@ export const App = () => {
   }, [preparedPhoto]);
 
   useEffect(() => {
-    let active = true;
-    const recoverSession = () => {
-      const current = sessionRef.current;
-      const stored = current ? { roomCode: current.roomCode, reconnectToken: current.reconnectToken } : readStoredSession();
-      if (!stored) { setConnectionMessage("Connected — enter a room"); return; }
-      setIsRecovering(true);
+    let pausedOffline = false;
+    const restoreSession = () => {
+      const identity = identityRef.current;
+      if (!identity) { setConnectionMessage("Connected — enter a room"); return; }
+      const socketId = playerSocket.id;
       setConnectionMessage("Connected — restoring your place…");
-      playerSocket.emit(PLAYER_RECONNECT_EVENT, { reconnectToken: stored.reconnectToken }, (result) => {
-        if (!active) return;
-        setIsRecovering(false);
-        if (result.ok) {
-          sessionRef.current = result.session; setSession(result.session); setJoinError(""); setConnectionMessage("Connected to room");
-          storeSession({ roomCode: result.session.roomCode, reconnectToken: result.session.reconnectToken }); clearConsumedRoomQuery(); return;
-        }
-        clearStoredSession(); sessionRef.current = undefined; setSession(undefined);
-        setRoomCode(initialRoomQuery.status === "valid" ? initialRoomQuery.roomCode : stored.roomCode);
-        setJoinError(result.error.message); setConnectionMessage("Connected — join a room");
+      playerSocket.emit(PLAYER_RECONNECT_EVENT, { reconnectToken: identity.reconnectToken }, (result) => {
+        if (playerSocket.id !== socketId) return;
+        // The token is unchanged, so storage is left alone: another tab may have joined since.
+        if (result.ok) enterSession(result.session);
+        else leaveSession(identity, result.error.message, "Connected — join a room");
       });
     };
-    const onConnect = () => { setConnectionState("connected"); recoverSession(); };
-    const onDisconnect = () => { setConnectionState("disconnected"); setConnectionMessage("Connection lost — attempting to reconnect…"); setIsJoining(false); setIsRecovering(false); setIsUploadingPhoto(false); };
+    const onConnect = () => { setConnectionState("connected"); restoreSession(); };
+    const onDisconnect = (reason: string) => {
+      setConnectionState("disconnected");
+      // The server disconnects a phone whose place was opened elsewhere. Never take it back automatically.
+      setConnectionMessage(reason === "io server disconnect" ? "Disconnected by the room server. Reload to use this page again." : "Connection lost — attempting to reconnect…");
+      setIsRestoring(identityRef.current !== null); setIsJoining(false); setIsUploadingPhoto(false);
+    };
     const onConnectError = (error: Error) => { setConnectionState("error"); setConnectionMessage(`Server unavailable: ${error.message}`); };
-    const onRoomClosed = (notice: RoomClosedNotice) => { clearStoredSession(); sessionRef.current = undefined; setSession(undefined); setPreparedPhoto(undefined); setRoomCode(notice.roomCode); setJoinError(notice.message); setConnectionMessage("Connected — room closed"); };
-    playerSocket.on("connect", onConnect); playerSocket.on("disconnect", onDisconnect); playerSocket.on("connect_error", onConnectError); playerSocket.on(PLAYER_STATE_EVENT, applyState); playerSocket.on(PLAYER_ROOM_CLOSED_EVENT, onRoomClosed); playerSocket.connect();
-    return () => { active = false; playerSocket.off("connect", onConnect); playerSocket.off("disconnect", onDisconnect); playerSocket.off("connect_error", onConnectError); playerSocket.off(PLAYER_STATE_EVENT, applyState); playerSocket.off(PLAYER_ROOM_CLOSED_EVENT, onRoomClosed); playerSocket.disconnect(); };
-  }, [initialRoomQuery]);
+    const onRoomClosed = (notice: RoomClosedNotice) => {
+      const identity = identityRef.current;
+      if (identity?.roomCode === notice.roomCode) leaveSession(identity, notice.message, "Connected — room closed");
+    };
+    // The browser can report offline long before the transport notices.
+    const onOffline = () => {
+      if (!playerSocket.active) return;
+      pausedOffline = true;
+      playerSocket.disconnect();
+    };
+    const onOnline = () => {
+      if (!pausedOffline) return;
+      pausedOffline = false;
+      playerSocket.connect();
+    };
+    playerSocket.on("connect", onConnect); playerSocket.on("disconnect", onDisconnect); playerSocket.on("connect_error", onConnectError); playerSocket.on(PLAYER_STATE_EVENT, applyState); playerSocket.on(PLAYER_ROOM_CLOSED_EVENT, onRoomClosed);
+    window.addEventListener("offline", onOffline); window.addEventListener("online", onOnline);
+    playerSocket.connect();
+    return () => {
+      window.removeEventListener("offline", onOffline); window.removeEventListener("online", onOnline);
+      playerSocket.off("connect", onConnect); playerSocket.off("disconnect", onDisconnect); playerSocket.off("connect_error", onConnectError); playerSocket.off(PLAYER_STATE_EVENT, applyState); playerSocket.off(PLAYER_ROOM_CLOSED_EVENT, onRoomClosed); playerSocket.disconnect();
+    };
+  }, []);
 
   const joinRoom = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!playerSocket.connected || isJoining) return;
     const normalizedCode = normalizeRoomCode(roomCode); setRoomCode(normalizedCode); setJoinError(""); setIsJoining(true);
+    const socketId = playerSocket.id;
     playerSocket.emit(PLAYER_JOIN_ROOM_EVENT, { roomCode: normalizedCode, displayName }, (result) => {
+      if (playerSocket.id !== socketId) return;
       setIsJoining(false);
-      if (result.ok) { sessionRef.current = result.session; setSession(result.session); setConnectionMessage("Connected to room"); storeSession({ roomCode: result.session.roomCode, reconnectToken: result.session.reconnectToken }); clearConsumedRoomQuery(); }
+      if (result.ok) { enterSession(result.session); storeSession({ roomCode: result.session.roomCode, reconnectToken: result.session.reconnectToken }); }
       else setJoinError(result.error.message);
     });
   };
@@ -196,11 +264,14 @@ export const App = () => {
   };
   const uploadPhoto = async () => {
     const current = sessionRef.current;
-    if (!current || current.roomStatus !== "open" || !preparedPhoto || !playerSocket.connected || isUploadingPhoto) return;
+    if (!current || current.roomStatus !== "open" || !preparedPhoto || !isLive() || isUploadingPhoto) return;
+    const socketId = playerSocket.id;
     setPhotoError(""); setPhotoStatus(""); setIsUploadingPhoto(true);
     try {
       const data = await preparedPhoto.arrayBuffer();
+      if (playerSocket.id !== socketId) return;
       playerSocket.emit(PLAYER_PHOTO_UPLOAD_EVENT, { contentType: PLAYER_PHOTO_CONTENT_TYPE, data }, (result) => {
+        if (playerSocket.id !== socketId) return;
         setIsUploadingPhoto(false);
         if (!result.ok) { setPhotoError(result.error.message); return; }
         applyState(result.playerState); setPreparedPhoto(undefined); setPhotoStatus("Photo saved to this temporary room.");
@@ -213,10 +284,14 @@ export const App = () => {
   return (
     <main className="player-shell">
       <header><p className="eyebrow">Morder</p><div className={`connection connection--${connectionState}`} role="status"><span aria-hidden="true" />{connectionMessage}</div></header>
-      {!session ? (
-        <section className="join-card"><div><p className="section-label">Player connection</p><h1>{isRecovering ? "Restoring your place…" : "Join the room"}</h1><p>Enter the name that should appear on the shared screen.</p></div><form onSubmit={joinRoom}><label>Room code<input name="roomCode" value={roomCode} onChange={(event) => { setRoomCode(event.target.value.toUpperCase().slice(0, 4)); setJoinError(""); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={4} placeholder="ABCD" disabled={isRecovering} required /></label><label>Display name<input name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" maxLength={DISPLAY_NAME_MAX_LENGTH} placeholder="Your name" disabled={isRecovering} autoFocus={initialRoomQuery.status === "valid"} required /></label><button type="submit" disabled={connectionState !== "connected" || isJoining || isRecovering}>{isJoining ? "Joining…" : "Join room"}</button></form>{joinError ? <p className="error">{joinError}</p> : null}<p className="privacy-note">This creates a temporary room identity in this browser, not an account.</p></section>
-      ) : session.game ? <GameScreen session={session} onState={applyState} /> : (
-        <section className="confirmation-card"><p className="section-label">Joined room {session.roomCode}</p><h1>{session.self.displayName}</h1><div className="photo-preview">{visiblePhotoUrl ? <img src={visiblePhotoUrl} alt="Your player photo" /> : <span>{session.self.displayName.slice(0, 1).toUpperCase()}</span>}</div>{session.roomStatus === "open" ? <><p>Add a quick photo so everyone can recognize you. It stays only in this room and is optional.</p><div className="photo-actions"><button type="button" onClick={() => cameraInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Take photo</button><button type="button" className="secondary-button" onClick={() => galleryInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Choose photo</button></div><input ref={cameraInputRef} hidden type="file" accept="image/*" capture="user" onChange={(event) => void preparePhoto(event)} /><input ref={galleryInputRef} hidden type="file" accept="image/*" onChange={(event) => void preparePhoto(event)} />{preparedPhoto ? <button type="button" className="save-photo-button" onClick={() => void uploadPhoto()} disabled={isUploadingPhoto}>{isUploadingPhoto ? "Saving…" : "Save photo"}</button> : null}{isPreparingPhoto ? <p className="photo-status">Preparing photo…</p> : null}{photoStatus ? <p className="photo-status">{photoStatus}</p> : null}{photoError ? <p className="error">{photoError}</p> : null}<div className="waiting">Waiting for the host to lock the roster</div></> : <><p>The roster is locked. Waiting for the host to configure and start the game.</p><div className="waiting waiting--locked">Roster locked · waiting</div></>}</section>
+      {/* Kept mounted during a lobby reconnect: opening the camera can suspend the page and drop the connection. */}
+      {session?.roomStatus === "open" ? <><input ref={cameraInputRef} hidden type="file" accept="image/*" capture="user" onChange={(event) => void preparePhoto(event)} /><input ref={galleryInputRef} hidden type="file" accept="image/*" onChange={(event) => void preparePhoto(event)} /></> : null}
+      {isRestoring ? (
+        <section className="confirmation-card"><p className="section-label">Player connection</p><h1>Waiting for connection</h1><div className="waiting">Your view stays hidden until this phone is back in the room.</div></section>
+      ) : !session ? (
+        <section className="join-card"><div><p className="section-label">Player connection</p><h1>Join the room</h1><p>Enter the name that should appear on the shared screen.</p></div><form onSubmit={joinRoom}><label>Room code<input name="roomCode" value={roomCode} onChange={(event) => { setRoomCode(event.target.value.toUpperCase().slice(0, 4)); setJoinError(""); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={4} placeholder="ABCD" required /></label><label>Display name<input name="displayName" value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="nickname" maxLength={DISPLAY_NAME_MAX_LENGTH} placeholder="Your name" autoFocus={initialRoomQuery.status === "valid"} required /></label><button type="submit" disabled={connectionState !== "connected" || isJoining}>{isJoining ? "Joining…" : "Join room"}</button></form>{joinError ? <p className="error">{joinError}</p> : null}<p className="privacy-note">This creates a temporary room identity in this browser, not an account.</p></section>
+      ) : session.game ? <GameScreen key={`${session.game.round}:${session.game.phase}`} session={session} isLive={isLive} onState={applyState} /> : (
+        <section className="confirmation-card"><p className="section-label">Joined room {session.roomCode}</p><h1>{session.self.displayName}</h1><div className="photo-preview">{visiblePhotoUrl ? <img src={visiblePhotoUrl} alt="Your player photo" /> : <span>{session.self.displayName.slice(0, 1).toUpperCase()}</span>}</div>{session.roomStatus === "open" ? <><p>Add a quick photo so everyone can recognize you. It stays only in this room and is optional.</p><div className="photo-actions"><button type="button" onClick={() => cameraInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Take photo</button><button type="button" className="secondary-button" onClick={() => galleryInputRef.current?.click()} disabled={connectionState !== "connected" || isPreparingPhoto || isUploadingPhoto}>Choose photo</button></div>{preparedPhoto ? <button type="button" className="save-photo-button" onClick={() => void uploadPhoto()} disabled={isUploadingPhoto}>{isUploadingPhoto ? "Saving…" : "Save photo"}</button> : null}{isPreparingPhoto ? <p className="photo-status">Preparing photo…</p> : null}{photoStatus ? <p className="photo-status">{photoStatus}</p> : null}{photoError ? <p className="error">{photoError}</p> : null}<div className="waiting">Waiting for the host to lock the roster</div></> : <><p>The roster is locked. Waiting for the host to configure and start the game.</p><div className="waiting waiting--locked">Roster locked · waiting</div></>}</section>
       )}
       <footer>Room server: {serverUrl}</footer>
     </main>

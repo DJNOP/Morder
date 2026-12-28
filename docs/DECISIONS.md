@@ -120,13 +120,19 @@ resolution and JPEG settings.
 - **Status:** Provisional, implemented for M0
 
 The server owns the room's `open` or `locked` status. The host can make the
-one-way transition after at least one player joins; photos remain optional.
+one-way transition after at least two players join; photos remain optional.
 Once locked, the roster cannot gain new identities and player photos cannot be
 changed, while valid room-lifetime reconnect capabilities continue to restore
 existing players without duplication.
 
 M0 provides no unlock/reset flow and does not treat locking as gameplay start.
 A host creates a fresh room when onboarding must restart.
+
+**Correction, 2026-12-28 (issue #10):** the provisional M0 text said at least one
+player. The role rules already need one Murderer and one other player, so locking
+with one player left a room that could never start. The server now refuses the lock
+below two registered players, counting disconnected players who keep their place.
+The room stays open and unchanged. The role rules are the same.
 
 ## D-010 — Initial playtest game rules and privacy cadence
 
