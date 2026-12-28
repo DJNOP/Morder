@@ -84,25 +84,50 @@ phones still require separate checks.
 ## Remaining limits on the server side
 
 - If the timer callback is late and nobody reconnects, phones that are already
-  connected keep the previous view until it runs. Late actions are still refused.
+  connected get no new state until it runs. Late actions are still refused, and the
+  phone hides an expired night view itself (see below).
 - The committed tests compare events leaving `RoomManager`. Packet timing and size
   on the network are not measured. An acting phone necessarily has its own traffic.
 - Deadlines use the server's wall clock. A clock adjustment during a game moves
   them.
 - A disconnect is public by design: the shared screen shows connection state.
 
+## Phone view: candidate correction (issue #10)
+
+Unit tests cover the first screen and hiding at the exact deadline. An independent
+Edge replay over real loopback Socket.IO connections confirmed room switching,
+same-room resume, and neutral display on loss of connection and at expiry.
+A phone with an advanced clock could still vote while the server accepted votes.
+Physical-device checks remain part of the social playtest.
+
+- **Lost connection:** on a disconnect, or when the browser reports offline, the phone
+  replaces the game view with a neutral waiting message without controls. The view
+  returns only after the server accepts a new reconnect. State pushed before that
+  answer is ignored, and commands are not queued while offline.
+- **Replaced phone:** a page disconnected by the server stays neutral and does not
+  reconnect by itself, so two tabs cannot keep taking the place from each other.
+- **Expired night view:** role, team, targets and the Sheriff result disappear at the
+  deadline by the phone's own clock, even if the next state is late. The clock is also
+  read when a view opens and when the page becomes visible again. Once hidden, the
+  view stays hidden for that phase, even if the phone's clock is turned back.
+
+Limits:
+
+- **Clock skew:** both clients compare their own clock with the server deadline. A
+  phone that runs fast hides night views and stops sending night selections early. If
+  it is ahead by the whole window, the player never sees that view. A phone that runs
+  slow keeps the view until the server's next state. Voting shows a wrong countdown
+  but stays usable until the server closes it. The server alone decides whether an
+  action counts.
+- **Undetected loss:** if neither the browser nor the connection reports a loss, the
+  view stays until the deadline or the connection timeout.
+- **Delivered data:** the server cannot recall what a phone has received. The
+  correction concerns what is visible on the screen, not what is in browser memory.
+
 ## Client findings from source inspection only
 
 Nothing below was observed in a browser or on a device.
 
-- **Lost connection:** the phone changes its connection message but keeps the last
-  game view, which can include role, selections or a Sheriff result, until
-  reconnect or room closure. The server cannot recall a delivered view. Target
-  controls are not disabled by the lost connection. The shared screen does clear
-  its room when it disconnects.
-- **Clock skew:** both clients subtract their own device clock from the server
-  deadline. A skewed phone shows a wrong countdown and can appear open after the
-  server has closed the window, or the reverse.
 - **Different phones at night:** special roles see target cards, team selections
   and a confirm button; Civilians see text only. Only the Sheriff may get a result
   panel, and eliminated players have a separate screen. Light, tapping and

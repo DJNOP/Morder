@@ -7,6 +7,7 @@ import {
   HOST_LOBBY_STATE_EVENT,
   HOST_START_GAME_EVENT,
   HOST_START_VOTING_EVENT,
+  MIN_PLAYERS_TO_LOCK,
   buildPlayerJoinUrl,
   buildPlayerPhotoUrl,
   type GameRole,
@@ -258,7 +259,7 @@ export const App = () => {
             <div className="players-heading"><div><p className="section-label">Live lobby</p><h2 id="players-heading">Joined players</h2></div><strong>{lobby.players.length}</strong></div>
             {lobby.players.length === 0 ? <p className="empty-state">Waiting for the first player…</p> : <ul className="player-list">{lobby.players.map((player) => <PlayerCard key={player.id} player={player} roomCode={lobby.roomCode} />)}</ul>}
             {lobby.roomStatus === "open" ? (
-              <div className="roster-controls"><p>Photos are encouraged but optional. Locking fixes this roster.</p><button type="button" className="lock-button" onClick={() => runHostCommand((done) => hostSocket.emit(HOST_LOCK_ROOM_EVENT, done))} disabled={busy || lobby.players.length === 0}>{busy ? "Locking…" : "Lock roster"}</button>{error ? <p className="error">{error}</p> : null}</div>
+              <div className="roster-controls"><p>Photos are encouraged but optional. Locking fixes this roster.{lobby.players.length < MIN_PLAYERS_TO_LOCK ? ` At least ${MIN_PLAYERS_TO_LOCK} players are needed.` : ""}</p><button type="button" className="lock-button" onClick={() => runHostCommand((done) => hostSocket.emit(HOST_LOCK_ROOM_EVENT, done))} disabled={busy || lobby.players.length < MIN_PLAYERS_TO_LOCK}>{busy ? "Locking…" : "Lock roster"}</button>{error ? <p className="error">{error}</p> : null}</div>
             ) : <div className="roster-locked-status">Roster locked · configure roles to continue</div>}
           </section>
         </div>

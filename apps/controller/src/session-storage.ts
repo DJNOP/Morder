@@ -1,3 +1,5 @@
+import type { RoomQueryResult } from "@morder/shared";
+
 const STORAGE_KEY = "morder:player-session:v1";
 
 export interface StoredPlayerSession {
@@ -37,9 +39,26 @@ export const storeSession = (session: StoredPlayerSession) => {
   }
 };
 
-export const clearStoredSession = () => {
+/** A join link for another room, or a broken one, must never resume the stored room. */
+export const sessionToResume = (
+  query: RoomQueryResult,
+  stored: StoredPlayerSession | null,
+) =>
+  query.status === "missing" ||
+  (query.status === "valid" && query.roomCode === stored?.roomCode)
+    ? stored
+    : null;
+
+/** Clears only the given session; another tab may have stored a newer one. */
+export const clearStoredSession = (session: StoredPlayerSession) => {
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    const stored = readStoredSession();
+    if (
+      stored?.roomCode === session.roomCode &&
+      stored.reconnectToken === session.reconnectToken
+    ) {
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
   } catch {
     // Nothing else is required when storage is unavailable.
   }

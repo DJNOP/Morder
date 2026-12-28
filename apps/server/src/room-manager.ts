@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  MIN_PLAYERS_TO_LOCK,
   PLAYER_PHOTO_CONTENT_TYPE,
   PLAYER_PHOTO_MAX_BYTES,
   isDisplayName,
@@ -251,11 +252,19 @@ export class RoomManager {
     const room = this.hostRoom(hostSocketId);
     if (!room) return { ok: false, error: { code: "room_not_found", message: "Create a room before locking the roster." } };
     if (room.status === "locked") return { ok: false, error: { code: "room_already_locked", message: "This roster is already locked." } };
-    if (room.players.size === 0) return { ok: false, error: { code: "lobby_empty", message: "At least one player must join before locking the roster." } };
+    if (room.players.size < MIN_PLAYERS_TO_LOCK) {
+      return {
+        ok: false,
+        error: {
+          code: room.players.size === 0 ? "lobby_empty" : "insufficient_players",
+          message: `At least ${MIN_PLAYERS_TO_LOCK} players must join before locking the roster.`,
+        },
+      };
+    }
     room.status = "locked";
     room.roleCounts = {
-      civilian: Math.max(0, room.players.size - (room.players.size >= 2 ? 1 : 0)),
-      murderer: room.players.size >= 2 ? 1 : 0,
+      civilian: room.players.size - 1,
+      murderer: 1,
       doctor: 0,
       sheriff: 0,
     };
