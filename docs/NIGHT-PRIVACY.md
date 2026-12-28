@@ -42,6 +42,31 @@ npm.cmd run test --workspace @morder/server -- tests/night-privacy.test.ts
 
 The unprotected kill first differs from B at 37000 ms, the correct announcement.
 
+## Player order must not reveal roles
+
+**Independently reviewed candidate correction.** The game stored players in
+the shuffled order used to deal roles: Murderers first, then Doctors, Sheriffs and
+Civilians. Target and voting lists followed that order, so comparing a phone's list
+with the public join order could reveal roles, without sending another player's role as a field.
+
+Roles are still dealt by the same shuffle with the same number of random draws. The
+players are then stored in join order, so every list follows it. Filtered lists keep
+the relative order of the remaining players, and the final reveal is now also in join
+order. Who may be targeted, authorization, consensus and win rules are unchanged.
+
+```powershell
+npm.cmd run test --workspace @morder/server -- tests/role-order.test.ts
+```
+
+| Check, seats joining as A, B, C, D | Before | Candidate |
+| --- | --- | --- |
+| Doctor's night list and every voter's list, live and after reconnect, in four different deals | Join order in 0 of 4 deals | 4 of 4 |
+| Exact role per seat, and three random draws per game | As expected | Same |
+| Eight seats with two Murderers and two Doctors: night lists of both teams | Deal order | Join order |
+
+The same test confirms that the Sheriff cannot pick themselves, a Murderer cannot pick
+their team, a Doctor can pick themselves, and an eliminated player is no longer a target.
+
 ## Independent loopback check
 
 An independent comparison used real Socket.IO connections over loopback on

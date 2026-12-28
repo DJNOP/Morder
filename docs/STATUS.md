@@ -90,8 +90,9 @@ confusion, timing friction, or local-network problems.
 - Night privacy, first technical slice (issue #8, unmerged candidate on
   `codex/morder-8-night-privacy`): private actions no longer push updates to
   uninvolved phones, repeated actions push nothing, late actions are rejected by
-  the server clock, and reconnect cannot restore an expired private view. Rules,
-  shared protocol, and UI are unchanged. Evidence and limits are in
+  the server clock, and reconnect cannot restore an expired private view. A further
+  candidate correction keeps player lists in join order, because the previous order
+  revealed the role deal. Rules, shared protocol, and UI are unchanged. Evidence and limits are in
   [Night privacy](NIGHT-PRIVACY.md).
 - A physical phone camera photo was uploaded from the uncommitted local build,
   appeared correctly oriented on the host, and remained visible when the host
@@ -115,6 +116,7 @@ confusion, timing friction, or local-network problems.
 | Type safety | `npm.cmd run typecheck` passed for all four workspaces. |
 | Automated tests | `npm.cmd test` passed: 3 controller tests, 1 host test, 44 server/domain/integration tests, and 6 shared tests (54 total). |
 | Night privacy slice (2026-12-28) | On the final candidate, 62 tests passed across all workspaces, including 8 focused night-privacy tests. All four typechecks passed. The loopback check, performance measurement and remaining browser and device checks are in [Night privacy](NIGHT-PRIVACY.md). |
+| Player order correction (2026-12-28) | Independently reviewed candidate: 67 tests passed across all workspaces, including 5 new role-order tests that failed before the fix. All four typechecks passed. |
 | Production build | `npm.cmd run build` passed for shared, server, host, and controller. |
 | Root development command | `npm.cmd run dev` launched server, host, and player services on the documented ports. |
 | Windows launcher lifecycle | Verified stopped → Start → duplicate Start → Stop → harmless Stop → Start again. The host opened at `http://localhost:5183/`, all three endpoints responded, session metadata was cleaned, all Morder ports were released, and an unrelated Node process remained running. |
