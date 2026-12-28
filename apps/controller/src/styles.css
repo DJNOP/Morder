@@ -165,32 +165,7 @@ button:disabled {
   text-align: center;
 }
 
-.game-card {
-  width: min(100%, 38rem);
-}
-
-.night-card {
-  border-color: #56456f;
-  background: linear-gradient(180deg, #211b2b, #1d1e22 48%);
-}
-
-.day-card {
-  border-color: #4d4839;
-}
-
-.phone-countdown {
-  width: 5rem;
-  margin: 0.8rem auto 1.2rem;
-  border-radius: 999px;
-  padding: 0.55rem;
-  background: #292b30;
-  color: #e7d9b8;
-  font-size: 1.5rem;
-  font-weight: 850;
-}
-
 .private-panel,
-.teammates,
 .team-selections {
   margin: 1rem 0;
   border: 1px solid #4a4c52;
@@ -217,56 +192,10 @@ button:disabled {
   font-size: 1.25rem;
 }
 
-.teammates p,
 .team-selections p {
   margin: 0.35rem 0 0;
   color: #bdb7a9;
   font-size: 0.82rem;
-}
-
-.target-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.7rem;
-  margin-top: 1rem;
-}
-
-.target-card {
-  min-height: 0;
-  border: 2px solid transparent;
-  padding: 0.55rem;
-  background: #292b30;
-  color: #f5f3ed;
-}
-
-.target-card--selected {
-  border-color: #51c886;
-  background: #24372d;
-}
-
-.target-card > span {
-  display: block;
-  margin-top: 0.45rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.target-photo {
-  display: grid;
-  width: 100%;
-  aspect-ratio: 1;
-  place-items: center;
-  overflow: hidden;
-  border-radius: 0.55rem;
-  background: #3b3d43;
-  color: #e7d9b8;
-  font-size: 2rem;
-}
-
-.target-photo img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .photo-preview {
@@ -343,4 +272,257 @@ footer {
   font-size: 0.68rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* In-game screens: one question or one message, filling the phone. */
+.player-shell--game {
+  --paper: #eee3cd;
+  --paper-edge: #cdbd9d;
+  --paper-text: #26223a;
+  --indigo: #2b2e4e;
+  --amber: #e3a750;
+  min-height: 100dvh;
+  grid-template-rows: auto 1fr;
+  gap: 0;
+  padding: 0;
+  background: linear-gradient(#2b2e4e, #191a2c 60%);
+}
+
+.player-shell--game > header {
+  padding: 0.75rem 1rem 0.25rem;
+}
+
+.game-screen {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 32rem);
+  margin: 0 auto;
+  padding-top: 0.5rem;
+}
+
+.game-screen > .section-label,
+.game-screen > .private-panel,
+.game-screen > .team-selections,
+.game-screen > .error {
+  margin: 0 1rem 0.75rem;
+}
+
+.game-screen .section-label {
+  color: #e9c98d;
+  font-size: 0.95rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.game-screen h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 7.4vw, 2rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.question {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 1rem 0.85rem;
+}
+
+.phone-time {
+  flex: none;
+  color: #ffd98f;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.calm {
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem;
+  padding: 1rem 1.25rem 4rem;
+  text-align: center;
+}
+
+.calm > .section-label,
+.calm > .private-panel {
+  margin: 0;
+}
+
+.calm h1 {
+  font-size: clamp(2rem, 10vw, 2.6rem);
+}
+
+.calm > p:not(.section-label) {
+  max-width: 24ch;
+  margin: 0;
+  color: #d5d3e2;
+  font-size: 1.15rem;
+  line-height: 1.4;
+}
+
+.calm .question {
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+}
+
+.portrait {
+  display: grid;
+  width: 48px;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #57486a;
+  color: #f8ecd2;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.calm .portrait {
+  width: 9rem;
+  border: 6px solid var(--paper);
+  font-size: 4.5rem;
+}
+
+.choice-list {
+  margin: 0 0.75rem 1rem;
+  border-radius: 4px;
+  padding: 4px 0;
+  background: var(--paper);
+  box-shadow: 0 2px 0 var(--paper-edge), 0 10px 24px rgb(0 0 0 / 35%);
+}
+
+.choice {
+  display: grid;
+  width: 100%;
+  min-height: 60px;
+  grid-template-columns: 48px 1fr 32px;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 0;
+  padding: 5px 14px 5px 10px;
+  background: none;
+  color: var(--paper-text);
+  font-size: 1.06rem;
+  font-weight: 650;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.choice + .choice {
+  border-top: 1px solid var(--paper-edge);
+}
+
+.choice:disabled {
+  opacity: 1;
+}
+
+.choice:disabled:not([aria-pressed="true"]) > * {
+  opacity: 0.5;
+}
+
+.choice:active:not(:disabled),
+.choice[data-pending] {
+  background: rgb(227 167 80 / 22%);
+}
+
+.choice[aria-pressed="true"] {
+  background: rgb(227 167 80 / 48%);
+  font-weight: 800;
+}
+
+.choice-name {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.choice-mark {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 2px solid var(--paper-text);
+  border-radius: 3px;
+}
+
+.choice-mark path {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-dasharray: 44;
+  stroke-dashoffset: 44;
+  transition: stroke-dashoffset 0.16s ease-out;
+}
+
+.choice[aria-pressed="true"] .choice-mark path {
+  stroke-dashoffset: 0;
+}
+
+.receipt {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  min-height: 5.6rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: auto;
+  border-top: 1px solid #5a5f8c;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--indigo);
+}
+
+.receipt p {
+  min-width: 0;
+  margin: 0;
+}
+
+.receipt strong,
+.receipt span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.receipt strong {
+  font-size: 1.12rem;
+  line-height: 1.2;
+}
+
+.receipt span {
+  margin-top: 0.2rem;
+  color: #d5d3e2;
+  font-size: 0.95rem;
+}
+
+.receipt button {
+  flex: none;
+  padding: 0 1rem;
+  background: var(--amber);
+}
+
+button:active:not(:disabled) {
+  opacity: 0.85;
+}
+
+:focus-visible {
+  outline: 3px solid #e3a750;
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

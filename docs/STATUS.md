@@ -2,7 +2,8 @@
 
 - **Updated:** 2026-12-28
 - **Phase:** First real social playtest
-- **Implementation state:** M1 implemented and technically verified
+- **Implementation state:** M1 implemented and technically verified; living-village
+  candidate on a draft branch, awaiting physical acceptance
 
 ## Current objective
 
@@ -99,6 +100,27 @@ confusion, timing friction, or local-network problems.
   another room no longer resumes the stored room; the phone hides its private view on
   connection loss and hides expired night views; and the roster cannot be locked with
   fewer than two players. The three browser journeys passed with synthetic players. See D-009 and [Night privacy](NIGHT-PRIVACY.md).
+- Living village (candidate on a draft branch, awaiting physical acceptance;
+  stacked on the corrections above): during a game with up to 16 players the shared
+  screen is a harbour square with one home per player. It is driven only by
+  `PublicLobbyProjection`; server and shared protocol are unchanged. More than 16
+  players get the plain roster. In-game text is Danish; lobby and setup are still
+  English. See D-011. One action or message per phase, with the same round line on
+  both screens:
+
+  | Phase | Shared screen | Living player's phone |
+  | --- | --- | --- |
+  | Night (both phases) | Byen sover. Se på din telefon. | Do what the phone says, or wait |
+  | Morning | One result: who died, or nobody | The same result |
+  | Discussion | Tal sammen, and the host's button | Put the phone away |
+  | Voting | Stem på din telefon, and the time | Choose in the list; the latest saved choice counts, locked or not |
+  | Vote result and end | The public outcome, then winner and roles | The same outcome, then the winner |
+
+- The village's development-only test surface is `window.__morderScene` with
+  `?scene-test=1`: `snapshot()` and `seek(seconds)` in the visible public phase. It
+  is removed when the game view closes and is not part of a production build.
+  Voting continues the discussion's movement, so its snapshot keeps the morning's
+  public `focusSeat` and `outcome`.
 - A physical phone camera photo was uploaded from the uncommitted local build,
   appeared correctly oriented on the host, and remained visible when the host
   locked the roster. Independent browser checks verified pre-lock refresh,
@@ -123,6 +145,7 @@ confusion, timing friction, or local-network problems.
 | Night privacy slice (2026-12-28) | On the final candidate, 62 tests passed across all workspaces, including 8 focused night-privacy tests. All four typechecks passed. The loopback check, performance measurement and remaining browser and device checks are in [Night privacy](NIGHT-PRIVACY.md). |
 | Player order correction (2026-12-28) | Independently reviewed candidate: 67 tests passed across all workspaces, including 5 new role-order tests that failed before the fix. All four typechecks passed. |
 | Current-flow corrections (2026-12-28) | Candidate: 83 tests passed across all workspaces (18 controller, 1 host, 58 server, 6 shared), and all four typechecks passed. Reconnect, offline and clock-change behaviour on the phone is not covered by these tests. |
+| Living village (2026-12-28) | Draft candidate. On the original verified source, 127 tests, all four typechecks, and the production build passed. Nine synthetic Socket.IO games at 7, 14 and 16 players verified the public rendering, relative cue times and audio samples. Public outcomes changed the scene and sound. QR, a room photo, an unlocked vote after a phone reconnect, and the final reveal were checked in browsers. A physical-device playtest remains open. |
 | Production build | `npm.cmd run build` passed for shared, server, host, and controller. |
 | Root development command | `npm.cmd run dev` launched server, host, and player services on the documented ports. |
 | Windows launcher lifecycle | Verified stopped → Start → duplicate Start → Stop → harmless Stop → Start again. The host opened at `http://localhost:5183/`, all three endpoints responded, session metadata was cleaned, all Morder ports were released, and an unrelated Node process remained running. |
@@ -131,6 +154,11 @@ confusion, timing friction, or local-network problems.
 | Physical phone/LAN | The earlier M0 physical check remains valid: a real phone scanned the QR, joined over Wi-Fi, uploaded a camera photo, and appeared on the host. The complete M1 game has not yet been played on physical phones; that is part of the next social playtest. |
 
 ## Next task
+
+The living-village candidate on the draft branch awaits physical acceptance on a
+real TV with physical phones. Check how the picture, movement, sound and nameplates feel from
+normal viewing distance. The server still accepts more than 16 players and the
+shared screen displays the plain roster for those rooms.
 
 Issues #8 and #10 are technical review candidates. The current-flow candidate is stacked on the night-privacy candidate. Physical-device acceptance stays part of the social playtest below.
 

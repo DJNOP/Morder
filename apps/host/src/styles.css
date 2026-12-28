@@ -135,36 +135,6 @@ h1 {
   align-items: stretch;
 }
 
-.phase-card {
-  border: 1px solid #33353a;
-  border-radius: 1rem;
-  padding: clamp(1.5rem, 3vw, 2.5rem);
-  background: rgb(29 30 34 / 92%);
-  text-align: center;
-}
-
-.phase-card h2 {
-  margin: 0.25rem 0 1rem;
-  font-size: clamp(2.3rem, 5vw, 4.5rem);
-}
-
-.phase-card > p {
-  color: #c9c5bc;
-  line-height: 1.6;
-}
-
-.countdown {
-  width: 7rem;
-  margin: 1.2rem auto;
-  border-radius: 999px;
-  padding: 0.7rem 1rem;
-  background: #292b30;
-  color: #e7d9b8;
-  font-size: 2rem;
-  font-weight: 850;
-}
-
-.public-announcement,
 .role-reveal {
   margin-top: 1.25rem;
   border: 1px solid #665d42;
@@ -487,5 +457,237 @@ footer {
 
   .game-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The village: a 16:9 stage that always fits the screen. Lengths inside follow the stage (cqw). */
+.town {
+  --ink: rgb(24 23 40 / 88%);
+  --paper: #f8ecd2;
+  --brass: #d9ab5c;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #0d0c1c;
+  color: var(--paper);
+}
+
+.town-stage {
+  position: relative;
+  container-type: size;
+  width: min(100vw, 177.778vh);
+  aspect-ratio: 16 / 9;
+}
+
+.town canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.homes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.homes li > * {
+  position: absolute;
+}
+
+.home-name {
+  display: grid;
+  align-content: center;
+  border: 0.13cqw solid var(--brass);
+  border-radius: 0.35cqw;
+  background: #211c2b;
+  color: #fff4d8;
+  font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  line-height: 1.04;
+  text-align: center;
+  white-space: pre;
+}
+
+.home-photo {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 0.18cqw solid #cda15a;
+  border-radius: 0.3cqw;
+  background: #4a3b46;
+  box-shadow: 0 0.15cqw 0.5cqw rgb(8 5 16 / 60%);
+  color: var(--paper);
+  font-family: "Palatino Linotype", Palatino, Georgia, serif;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.home-photo img,
+.notice-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home-photo,
+.home-name {
+  transition: filter 1.6s ease, opacity 1.6s ease;
+}
+
+.town[data-moment="night"] .home-photo {
+  filter: brightness(0.62) saturate(0.8);
+}
+
+.town[data-moment="night"] .home-name {
+  filter: brightness(0.8);
+}
+
+.homes li[data-life="eliminated"] .home-photo {
+  filter: grayscale(1) brightness(0.55);
+}
+
+.homes li[data-life="eliminated"] .home-name {
+  border-color: #6f6a78;
+  color: #bdb6c4;
+}
+
+.home-tag {
+  transform: translate(-50%, 6%);
+  border-radius: 0.25cqw;
+  padding: 0.08cqw 0.45cqw 0.14cqw;
+  background: var(--paper);
+  color: #211c2b;
+  font-size: 1.12cqw;
+  font-weight: 750;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.town-middle {
+  position: absolute;
+  top: 39%;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  transform: translateX(-50%);
+}
+
+.notice {
+  display: grid;
+  justify-items: center;
+  border: 1px solid #33353a;
+  border-radius: 1rem;
+  padding: 2rem 1.5rem;
+  background: rgb(29 30 34 / 92%);
+  align-content: center;
+  gap: 0.9rem;
+  text-align: center;
+}
+
+.notice h1,
+.notice p {
+  margin: 0;
+}
+
+.notice h1 {
+  max-width: 100%;
+  font-size: 2.8rem;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.notice-round {
+  color: #e9c98d;
+  font-weight: 700;
+}
+
+.notice-time {
+  color: #ffd98f;
+  font-size: 5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notice-photo {
+  display: grid;
+  width: 11rem;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 0.3rem solid #f0e0bd;
+  border-radius: 0.4rem;
+  background: #4a3b46;
+  font-size: 6rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.town .notice {
+  gap: 0.75cqw;
+  border: 0.08cqw solid rgb(217 171 92 / 55%);
+  border-radius: 0.6cqw;
+  padding: 1.25cqw 0.9cqw 1.4cqw;
+  background: var(--ink);
+}
+
+.town .notice h1 {
+  font-size: 2.55cqw;
+  letter-spacing: -0.01em;
+}
+
+.town .notice p {
+  font-size: 1.35cqw;
+  line-height: 1.25;
+}
+
+.town .notice .notice-round {
+  font-size: 1.2cqw;
+}
+
+.town .notice-time {
+  font-size: 5.4cqw;
+}
+
+.town .notice-photo {
+  width: min(11.5cqw, 88%);
+  border-width: 0.28cqw;
+  font-size: 7cqw;
+}
+
+.town .notice button {
+  min-height: max(44px, 2.9cqw);
+  padding: 0 1.2cqw;
+  font-size: max(15px, 1.4cqw);
+}
+
+.sound-button {
+  position: absolute;
+  top: 1.6%;
+  right: 1.2%;
+  min-height: 44px;
+  border: 1px solid rgb(217 171 92 / 55%);
+  padding: 0 1rem;
+  background: rgb(24 23 40 / 80%);
+  color: #f8ecd2;
+  font-size: max(14px, 1.05cqw);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+:focus-visible {
+  outline: 3px solid #ffe3a0;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
   }
 }
