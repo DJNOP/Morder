@@ -1,6 +1,6 @@
 # Project Dashboard
 
-- **Updated:** 2026-09-17
+- **Updated:** 2026-12-28
 - **Phase:** First real social playtest
 - **Implementation state:** M1 implemented and technically verified
 
@@ -87,6 +87,12 @@ confusion, timing friction, or local-network problems.
   Final roles are exposed only by the authoritative result projection.
 - Game reconnects preserve identity and the currently authorized view,
   including that player's active selection/confirmation state.
+- Night privacy, first technical slice (issue #8, unmerged candidate on
+  `codex/morder-8-night-privacy`): private actions no longer push updates to
+  uninvolved phones, repeated actions push nothing, late actions are rejected by
+  the server clock, and reconnect cannot restore an expired private view. Rules,
+  shared protocol, and UI are unchanged. Evidence and limits are in
+  [Night privacy](NIGHT-PRIVACY.md).
 - A physical phone camera photo was uploaded from the uncommitted local build,
   appeared correctly oriented on the host, and remained visible when the host
   locked the roster. Independent browser checks verified pre-lock refresh,
@@ -108,6 +114,7 @@ confusion, timing friction, or local-network problems.
 | Dependency install | `npm.cmd install` completed; 91 packages audited, 0 vulnerabilities reported. |
 | Type safety | `npm.cmd run typecheck` passed for all four workspaces. |
 | Automated tests | `npm.cmd test` passed: 3 controller tests, 1 host test, 44 server/domain/integration tests, and 6 shared tests (54 total). |
+| Night privacy slice (2026-12-28) | On the final candidate, 62 tests passed across all workspaces, including 8 focused night-privacy tests. All four typechecks passed. The loopback check, performance measurement and remaining browser and device checks are in [Night privacy](NIGHT-PRIVACY.md). |
 | Production build | `npm.cmd run build` passed for shared, server, host, and controller. |
 | Root development command | `npm.cmd run dev` launched server, host, and player services on the documented ports. |
 | Windows launcher lifecycle | Verified stopped → Start → duplicate Start → Stop → harmless Stop → Start again. The host opened at `http://localhost:5183/`, all three endpoints responded, session metadata was cleaned, all Morder ports were released, and an unrelated Node process remained running. |
@@ -116,6 +123,11 @@ confusion, timing friction, or local-network problems.
 | Physical phone/LAN | The earlier M0 physical check remains valid: a real phone scanned the QR, joined over Wi-Fi, uploaded a camera photo, and appeared on the host. The complete M1 game has not yet been played on physical phones; that is part of the next social playtest. |
 
 ## Next task
+
+Issue #8 continues after review of its first technical slice: visual alternatives
+for Nicholas to choose between, using the criteria in
+[Night privacy](NIGHT-PRIVACY.md), then rendered review. Physical acceptance stays
+part of the social playtest below. None of these has started.
 
 ### First real social playtest
 
