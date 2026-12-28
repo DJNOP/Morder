@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   DISPLAY_NAME_MAX_LENGTH,
   PLAYER_CHOOSE_HOUSE_EVENT,
@@ -15,6 +15,8 @@ import {
   normalizeRoomCode,
   parseRoomQuery,
   removeRoomQueryFromUrl,
+  privateTimeLeft,
+  type ClockSample,
   type GameCommandErrorCode,
   type JoinRoomErrorCode,
   type PlayerAppearance,
@@ -30,6 +32,7 @@ import { AppearancePicker } from "./AppearancePicker";
 import { ChoiceList, Portrait } from "./ChoiceList";
 import { NightSlot, nightWords, roleLabel } from "./NightSlot";
 import { preparePlayerPhoto } from "./photo-processing";
+import { useCountdown, useExpired, useServerClock } from "./server-clock";
 import { clearStoredSession, readStoredSession, sessionToResume, storeSession, type StoredPlayerSession } from "./session-storage";
 import { playerSocket, serverUrl } from "./socket";
 
@@ -64,25 +67,6 @@ const clearConsumedRoomQuery = () => {
   if (nextUrl !== currentUrl) window.history.replaceState(window.history.state, "", nextUrl);
 };
 
-const useCountdown = (deadline?: number) => {
-  const [, refresh] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    if (deadline == null) return;
-    const interval = window.setInterval(refresh, 250);
-    const expiry = window.setTimeout(refresh, Math.max(0, deadline - Date.now()));
-    // Timers are throttled or frozen in the background.
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("pageshow", refresh);
-    return () => {
-      window.clearInterval(interval); window.clearTimeout(expiry);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("pageshow", refresh);
-    };
-  }, [deadline]);
-  // Read the clock on every render, so a view that opens late is already expired. Zero means expired.
-  return deadline == null ? null : Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
-};
-
 const outcomeTitle = (outcome: PublicOutcome, morning: boolean) => {
   if (outcome.kind === "eliminated") return `${outcome.player.displayName} er ${morning ? "død" : "stemt ud"}`;
   if (outcome.kind === "tie") return "Stemmerne stod lige";
@@ -90,14 +74,13 @@ const outcomeTitle = (outcome: PublicOutcome, morning: boolean) => {
   return "Ingen døde i nat";
 };
 
-export const GameScreen = ({ session, isLive, onState }: { session: PlayerSession; isLive: () => boolean; onState: (state: PrivatePlayerState) => void }) => {
+export const GameScreen = ({ session, clock, isLive, onState }: { session: PlayerSession; clock: ClockSample | null; isLive: () => boolean; onState: (state: PrivatePlayerState) => void }) => {
   const game = session.game!;
   const deadline = "deadline" in game ? game.deadline : undefined;
-  const countdown = useCountdown(deadline);
-  // Once expired, stay expired: turning the phone clock back must not bring a night view back.
+  const countdown = useCountdown(deadline, clock?.offset ?? null);
+  // Without a sample the countdown is null, which hides a night view but never counts as expired.
   // This component is keyed by round and phase, so the next view starts fresh.
-  const [expired, setExpired] = useState(countdown === 0);
-  if (countdown === 0 && !expired) setExpired(true);
+  const expired = useExpired(deadline, clock);
   const [error, setError] = useState("");
   // Sent, but not acknowledged yet. The receipt keeps showing what the server last confirmed.
   const [pending, setPending] = useState<string | null>(null);
@@ -111,8 +94,8 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
   // Socket.IO queues commands while offline, so nothing may be sent unless this view is still live.
   const canAct = () => {
     if (!isLive()) return false;
-    // Only private night views close by the phone's clock. The server alone closes voting.
-    const closed = game.phase === "night-actions" && Date.now() >= game.deadline;
+    // Only private night views close on the phone. The server alone closes voting.
+    const closed = game.phase === "night-actions" && !privateTimeLeft(game.deadline, clock);
     setError(closed ? "Tiden er gået." : "");
     return !closed;
   };
@@ -153,11 +136,13 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
       confirmed={confirmed} labelledBy="question" onSelect={select} onConfirm={confirm} />
   );
   const question = (title: string) => (
-    <div className="question"><h1 id="question">{title}</h1><div className="phone-time" role="timer">{countdown} sek.</div></div>
+    <div className="question"><h1 id="question">{title}</h1><div className="phone-time" role="timer">{countdown === null ? null : `${countdown} sek.`}</div></div>
   );
 
   if (game.phase === "eliminated") return calm("Du er ude", "Følg med på fællesskærmen.");
   if (game.phase === "result") return calm(game.winner === "murderers" ? "Morderne vinder" : "Byen vinder", "Se rollerne på fællesskærmen.");
+  // The same words for every role until the phone knows the server's time.
+  if ((game.phase === "night-actions" || game.phase === "night-result") && !expired && countdown === null) return calm("Byen sover", "Et øjeblik …");
   if (game.phase === "night-actions" && !expired && watch) {
     return (
       <section className="game-screen" data-phase={game.phase}>
@@ -194,6 +179,8 @@ export const GameScreen = ({ session, isLive, onState }: { session: PlayerSessio
 export const App = () => {
   const [initialRoomQuery] = useState(() => parseRoomQuery(window.location.search));
   const [initialIdentity] = useState(() => sessionToResume(initialRoomQuery, readStoredSession()));
+  // Before the effect that connects, so the clock is asked for ahead of the private view.
+  const clock = useServerClock();
   const [connectionState, setConnectionState] = useState<ConnectionState>("connecting");
   const [connectionMessage, setConnectionMessage] = useState("Forbinder …");
   const [session, setSession] = useState<PlayerSession>();
@@ -380,7 +367,7 @@ export const App = () => {
           </form>
           {editingCode ? null : <button type="button" className="link-button" onClick={() => setEditingCode(true)}>Skift rum</button>}
         </section>
-      ) : session.game ? <GameScreen key={`${session.game.round}:${session.game.phase}`} session={session} isLive={isLive} onState={applyState} /> : (
+      ) : session.game ? <GameScreen key={`${session.game.round}:${session.game.phase}`} session={session} clock={clock} isLive={isLive} onState={applyState} /> : (
         <section className="confirmation-card">
           <p className="section-label">Rum {session.roomCode}</p>
           <h1>Du er med, {session.self.displayName}</h1>

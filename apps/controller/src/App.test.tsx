@@ -1,4 +1,4 @@
-import type { NightWatchProjection, PlayerGameProjection, PlayerSession } from "@morder/shared";
+import { clockSample, type ClockSample, type NightWatchProjection, type PlayerGameProjection, type PlayerSession } from "@morder/shared";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -55,9 +55,13 @@ describe("timed views at the deadline", () => {
   const deadline = 50_000;
   const self = { id: "p1", displayName: "Ada", photoVersion: null };
   const houses = [self, target, teammate].map((player, i) => ({ ...player, number: i + 1 }));
-  const render = async (game: PlayerGameProjection, now: number, nightWatch: NightWatchProjection | null = null) => {
+  /** `now` is the server's time; null means no sample yet. `skew` is how wrong the phone's own clock is. */
+  const render = async (game: PlayerGameProjection, now: number | null, nightWatch: NightWatchProjection | null = null, skew = 0) => {
+    vi.useFakeTimers({ now: (now ?? 0) + skew });
+    return renderWith(game, now === null ? null : clockSample(now, performance.now(), performance.now()), nightWatch);
+  };
+  const renderWith = async (game: PlayerGameProjection, clock: ClockSample | null, nightWatch: NightWatchProjection | null) => {
     const { GameScreen } = await loadApp();
-    vi.useFakeTimers({ now });
     const session: PlayerSession = {
       roomCode: "ABCD",
       roomStatus: "locked",
@@ -66,7 +70,7 @@ describe("timed views at the deadline", () => {
       game,
       nightWatch,
     };
-    return renderToStaticMarkup(<GameScreen session={session} isLive={() => true} onState={() => {}} />);
+    return renderToStaticMarkup(<GameScreen session={session} clock={clock} isLive={() => true} onState={() => {}} />);
   };
 
   it.each<[string, PlayerGameProjection, RegExp]>([
@@ -102,6 +106,71 @@ describe("timed views at the deadline", () => {
     expect(views[0]).not.toMatch(/Lås|Borger|Morder|Læge|Sherif/);
     const expired = await Promise.all(nightViews.map((game) => render(game, deadline, { houses, chosenPlayerId })));
     expect(new Set(expired).size).toBe(1);
+  });
+
+  it.each([-45_000, 0, 45_000])("shows the server's countdown on a phone whose clock is %i ms off", async (skew) => {
+    for (const game of nightViews) {
+      const open = await render(game, deadline - 30_000, { houses, chosenPlayerId: null }, skew);
+      expect(open).toContain(">30 sek.<");
+      expect(open.match(/data-candidate-id/g)).toHaveLength(3);
+      expect(await render(game, deadline, { houses, chosenPlayerId: null }, skew)).not.toMatch(/data-candidate-id/);
+    }
+  });
+
+  describe("when the clock's reply was slow on the way back only", () => {
+    // Asked at 1000, read by the server at 1020, received at 1220. The server's time is really 1000000 ahead.
+    const slow = clockSample(1_001_020, 1_000, 1_220);
+    const closing = 1_010_000;
+    const at = async (monotonic: number, game: PlayerGameProjection) => {
+      vi.useFakeTimers({ now: 0 });
+      vi.advanceTimersByTime(monotonic);
+      return renderWith({ ...game, deadline: closing } as PlayerGameProjection, slow, game.phase === "night-actions" ? { houses, chosenPlayerId: "p2" } : null);
+    };
+
+    it("closes every private night view by the server's deadline, not by the countdown's guess", async () => {
+      const result: PlayerGameProjection = { phase: "night-result", round: 1, deadline, investigation: { player: target, role: "murderer" } };
+      for (const game of [...nightViews, result]) {
+        const open = await at(9_979, game);
+        expect(open).toMatch(/Grace/);
+        if (game.phase === "night-actions") expect(open).toContain(">1 sek.<");
+        // The countdown's own guess would stay open until 10090.
+        for (const time of [9_980, 10_000, 10_089]) expect(await at(time, game)).not.toMatch(/Grace|<button/);
+      }
+    });
+
+    it("refuses a tap on a list that is still drawn at that moment", async () => {
+      let tap = (_id: string) => {};
+      vi.doMock("./ChoiceList", () => ({ Portrait: () => null, ChoiceList: (props: { onSelect: (id: string) => void }) => { tap = props.onSelect; return null; } }));
+      try {
+        await at(9_000, nightViews[0]!);
+        const { playerSocket } = await import("./socket");
+        const emit = vi.spyOn(playerSocket, "emit").mockReturnValue(playerSocket);
+        vi.advanceTimersByTime(979);
+        tap("p1");
+        expect(emit).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(1);
+        tap("p3");
+        expect(emit).toHaveBeenCalledTimes(1);
+      } finally { vi.doUnmock("./ChoiceList"); }
+    });
+  });
+
+  it("hides every night view behind the same words until the server's time is known", async () => {
+    const results: PlayerGameProjection[] = [
+      { phase: "night-result", round: 1, deadline },
+      { phase: "night-result", round: 1, deadline, investigation: { player: target, role: "murderer" } },
+    ];
+    for (const games of [nightViews, results]) {
+      const views = new Set(await Promise.all(games.map((game) => render(game, null, game.phase === "night-actions" ? { houses, chosenPlayerId: "p2" } : null))));
+      expect(views.size).toBe(1);
+      expect([...views][0]).not.toMatch(/Morder|Grace|Lin|Hus|sek\.|Intet nyt|<button/);
+    }
+  });
+
+  it("keeps the ballot usable, without a time, until the server's time is known", async () => {
+    const markup = await render({ phase: "voting", round: 1, deadline, candidates: [target], ownSelection: null, confirmed: false }, null);
+    expect(markup).toContain('data-candidate-id="p2"');
+    expect(markup).not.toMatch(/sek\.|disabled/);
   });
 
   it("tells a special role in the slot when the chosen house has no effect", async () => {

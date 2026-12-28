@@ -2,6 +2,7 @@ import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { io as createClient, type Socket as ClientSocket } from "socket.io-client";
 import {
+  CLOCK_SAMPLE_EVENT,
   CONNECTION_ROLES,
   HOST_CONFIGURE_PHASE_SECONDS_EVENT,
   HOST_CONFIGURE_ROLES_EVENT,
@@ -817,5 +818,60 @@ describe("Morder lobby Socket.IO transport", () => {
     });
     expect(finalLobby.game?.phase === "result" ? finalLobby.game.reveal : []).toHaveLength(4);
     expect(pendingTimer).toBeNull();
+  });
+});
+
+describe("the clock behind the deadlines", () => {
+  const sampleClock = (client: TypedClient) => new Promise<unknown[]>((resolve) => client.emit(CLOCK_SAMPLE_EVENT, (...answer) => resolve(answer)));
+
+  it("answers host and phones with the injected clock only, and tells nobody else", async () => {
+    let now = 5_000_000;
+    let ids = 0;
+    const server = await startServer(new RoomManager({
+      now: () => now,
+      random: () => 0.999,
+      createPlayerId: () => `player-${++ids}`,
+      // The phase never moves by itself here.
+      schedule: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      cancelSchedule: () => {},
+    }));
+    const host = await connectClient(server.url, CONNECTION_ROLES.host);
+    const { roomCode } = expectCreated(await createRoom(host));
+    // Without a room, before joining: the clock does not depend on either.
+    const stranger = await connectClient(server.url, CONNECTION_ROLES.player);
+    expect(await sampleClock(stranger)).toEqual([now]);
+
+    const phones = [await connectClient(server.url, CONNECTION_ROLES.player), await connectClient(server.url, CONNECTION_ROLES.player)];
+    const [first, second] = [expectJoined(await joinRoom(phones[0]!, roomCode, "Ada")), expectJoined(await joinRoom(phones[1]!, roomCode, "Grace"))];
+    await lockRoom(host);
+    await configureRoles(host, { murderer: 1, doctor: 0, sheriff: 0, civilian: 1 });
+    const started = await startGame(host);
+    const game = { phase: "night-actions", round: 1, deadline: now + 30_000 };
+    if (!started.ok) throw new Error("Expected the game to start.");
+    expect(started.lobby.game).toEqual(game);
+
+    // Let the start reach both phones, then listen for anything a sample might cause.
+    for (const client of [host, ...phones]) await sampleClock(client);
+    const heard: string[] = [];
+    for (const client of [host, stranger, ...phones]) client.onAny((event: string) => heard.push(event));
+    now += 12_345;
+    for (const client of [host, stranger, ...phones]) expect(await sampleClock(client)).toEqual([now]);
+    // A choice changes neither the answer nor what the others hear.
+    phones[0]!.emit(PLAYER_CHOOSE_HOUSE_EVENT, { targetPlayerId: second.self.id }, () => {});
+    for (const client of [phones[0]!, phones[1]!, host, stranger]) expect(await sampleClock(client)).toEqual([now]);
+    expect(heard).toEqual([]);
+
+    // A returning phone gets the unchanged deadline and the same clock.
+    phones[0]!.disconnect();
+    const returned = await connectClient(server.url, CONNECTION_ROLES.player);
+    expect(await sampleClock(returned)).toEqual([now]);
+    expect(await reconnect(returned, first.reconnectToken)).toMatchObject({ ok: true, session: { game } });
+  });
+
+  it("ignores a sample request without a callback", async () => {
+    const server = await startServer();
+    const phone = await connectClient(server.url, CONNECTION_ROLES.player);
+    (phone as unknown as { emit: (event: string, value?: unknown) => void }).emit(CLOCK_SAMPLE_EVENT, "nonsense");
+    expect(await sampleClock(phone)).toEqual([expect.any(Number)]);
   });
 });

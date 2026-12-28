@@ -239,10 +239,10 @@ describe("the shared screen", () => {
     vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({ measureText: (text: string) => ({ width: text.length * 56 }) }) }) });
     ({ GameView } = await import("../App"));
   });
-  const render = (lobby: PublicLobbyProjection) => renderToStaticMarkup(<GameView lobby={lobby} busy={false} error="" onStartVoting={() => {}} />);
+  const render = (lobby: PublicLobbyProjection, clockOffset: number | null = 0) => renderToStaticMarkup(<GameView lobby={lobby} clockOffset={clockOffset} busy={false} error="" onStartVoting={() => {}} />);
 
   it("shows the ballot as one instruction and a timer, without progress", () => {
-    const markup = render(lobbyOf(7, { phase: "voting", round: 1, deadline: Date.now() + 9_500 }));
+    const markup = render(lobbyOf(7, { phase: "voting", round: 1, deadline: performance.now() + 9_500 }));
     expect(markup).toContain("Stem på din telefon");
     expect(markup).toContain('role="timer"');
     expect(markup).not.toMatch(/låst|har stemt|af 7|<button[^>]*>Start/i);
@@ -252,7 +252,8 @@ describe("the shared screen", () => {
     const untimed = render(lobbyOf(7, talk));
     expect(untimed).not.toContain('role="timer"');
     expect(untimed).toContain("Start afstemning");
-    const timed = render(lobbyOf(7, { ...talk, deadline: Date.now() + 89_500 }));
+    const timed = render(lobbyOf(7, { ...talk, deadline: performance.now() + 89_500 }));
+    expect(render(lobbyOf(7, { ...talk, deadline: performance.now() + 89_500 }), null)).not.toContain('role="timer"');
     expect(timed).toContain(">1:30<");
     expect(timed).toContain("Start afstemning");
   });
