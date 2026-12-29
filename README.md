@@ -51,6 +51,18 @@ projects are left alone. Temporary session metadata lives in the ignored
 `.morder-runtime/` directory. Running Stop when Morder is already stopped is
 safe.
 
+## Action map
+
+Include the device and phase when an action could refer to more than one
+screen. Check the named implementation and test on your current revision.
+
+| Screen and phase | Visible action | Source | Check |
+| --- | --- | --- | --- |
+| Shared TV, discussion | **Start afstemning** | [PhaseNotice](apps/host/src/PhaseNotice.tsx) renders the button. [App](apps/host/src/App.tsx) sends `HOST_START_VOTING_EVENT`. | [Village test](apps/host/src/village/village.test.tsx) “counts a timed discussion down and leaves an untimed one to the host”. [Server test](apps/server/tests/server.test.ts) “runs the four-role loop with authoritative public and private projections”. |
+| Private phone, voting, after the vote is saved | **Lås stemme** | [ChoiceList](apps/controller/src/ChoiceList.tsx) shows the button. [GameScreen](apps/controller/src/App.tsx) sends `PLAYER_CONFIRM_SELECTION_EVENT`. | [Phone test](apps/controller/src/App.test.tsx) “lets a saved vote be locked, without filler about the deadline”. |
+| Private phone, Nattevagt | **Vælg et hus** or tap a numbered house | [GameScreen](apps/controller/src/App.tsx) sends `PLAYER_CHOOSE_HOUSE_EVENT` for the house selected in [ChoiceList](apps/controller/src/ChoiceList.tsx). | [Phone test](apps/controller/src/App.test.tsx) “still names and marks the Nattevagt's own choice”. [Server test](apps/server/tests/server.test.ts) “guards appearance, timing and the Nattevagt by connection and by value”. |
+| Private phone, voting | **Hvem skal ud?** or tap a name | [GameScreen](apps/controller/src/App.tsx) sends `PLAYER_SELECT_TARGET_EVENT` for the player chosen in [ChoiceList](apps/controller/src/ChoiceList.tsx). | [Phone test](apps/controller/src/App.test.tsx) “never shows whom the vote is for, while only the owner's screen reader is told”. |
+
 ## Install and validate
 
 The current toolchain requires Node.js `^20.19.0` or `>=22.12.0`. It was

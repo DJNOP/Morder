@@ -20,7 +20,7 @@ Check `git rev-parse --show-toplevel`, `git branch --show-current`,
 For a clean documentation-only descendant, the following must list no files.
 
 ```powershell
-git diff --name-only f545f9829a289e1e7993a1b7bdff72cfc6e86bef HEAD -- . ':(exclude)README.md' ':(exclude)docs/STATUS.md'
+git diff --name-only f545f9829a289e1e7993a1b7bdff72cfc6e86bef HEAD -- . ':(exclude)AGENTS.md' ':(exclude)README.md' ':(exclude)docs/STATUS.md'
 ```
 
 A missing baseline commit, a dirty checkout or a changed runtime requires
@@ -45,10 +45,10 @@ even when the two directions of the network have different delays.
 
 ## Next playtest
 
-The earlier local square layouts were set aside after visual review. The
-next local design check is a street-level morning in a real running room.
-Check door-to-street scale, unobstructed framing and people who look grounded
-throughout the walk. A full in-room round with physical phones and a TV is
+The earlier square layouts and painted street were set aside after visual
+review. Local design tests now compare two original styles in a running room.
+Check contact with the ground, whole figures in frame, and continuity into
+discussion and voting. A full in-room round with physical phones and a TV is
 still needed to assess phone tapping and gaze, readability, timing and pacing.
 
 See [decisions](DECISIONS.md) and [ideas](IDEAS.md) for accepted behaviour and
