@@ -6,9 +6,9 @@
   `codex/morder-anonymous-vote`, at
   `f545f9829a289e1e7993a1b7bdff72cfc6e86bef`. It includes the four-role game,
   the shared TV and private phone phases, and an anonymous ballot.
-- The separate [integration draft #16](https://github.com/DJNOP/Morder/pull/16)
-  contains the village, harbour round and synchronized phase clock. It
-  predates the anonymous-ballot change.
+- [Integration #16](https://github.com/DJNOP/Morder/pull/16) merged the
+  village, harbour round and synchronized phase clock into
+  `studio/integration` at `25a804a0`. It predates the anonymous ballot.
 - #15 passed 185 tests, type checking and production builds. Browser checks
   covered the TV and private ballot at two phone widths. A separate set of 15
   synthetic Socket.IO rounds checked privacy. An earlier physical same-Wi-Fi
