@@ -8,50 +8,8 @@ phone for private information and actions.
 
 ## Current state
 
-M1, the complete initial four-role ruleset, is implemented and technically
-verified:
-
-- one command starts the host, phone/player client, and Socket.IO server;
-- Windows launchers start the stack, open the host when it is ready, and stop
-  only the tracked Morder process tree;
-- a host creates an ephemeral room with a short non-ambiguous code;
-- the host shows a locally generated QR code, room-specific LAN join URL, and
-  live public lobby;
-- players join with a validated display name;
-- a phone can take or choose a photo, preview a browser-normalized JPEG, upload
-  it through its authenticated Socket.IO session, and replace it while the
-  lobby is open;
-- the host shows temporary player photos separately from lightweight lobby
-  projections, with an initial fallback when no photo exists;
-- joins and connection changes appear on the host without a refresh;
-- a private reconnect capability restores the same player after refresh or a
-  brief connection loss instead of creating a duplicate;
-- multiple rooms are isolated, and the lobby has no four-player assumption;
-- the host receives an explicit public projection while each phone receives
-  only its own private session; and
-- the host can authoritatively lock the roster; new joins and photo changes are
-  then rejected while existing players may reconnect;
-- the host configures exact counts of Murderers, Doctors, Sheriffs, and
-  Civilians before starting;
-- the server assigns roles, validates targets, resolves full living-team
-  consensus, applies protection, runs Sheriff investigations, counts private
-  votes, eliminates players, and determines the winner;
-- fixed server-owned timers run night, Sheriff result, morning, voting, and
-  vote result phases without advancing early;
-- the shared screen receives no live roles, targets, consensus, Sheriff result,
-  or ballots; living daytime phones receive the same role-neutral projection;
-- current unconfirmed choices count at the deadline, confirmation locks a
-  choice, abstentions count as no vote, and a tied highest vote eliminates
-  nobody;
-- reconnect restores the current authorized game view and any current personal
-  selection; final roles are revealed on the shared screen only at game end;
-  and
-- host disconnect or server restart closes the ephemeral room and deletes its
-  in-memory photos.
-
-The single next task is the first real social playtest. There is still no
-persistent storage, account system, matchmaking, deployment platform, or role
-system beyond the four initial roles.
+Use the [current status](docs/STATUS.md) to find the playable version,
+what was verified, and the next playtest.
 
 ## Repository layout
 
@@ -79,13 +37,8 @@ The simplest local workflow is:
 1. Double-click `START_MORDER.cmd` in the repository root.
 2. Wait for the shared host to open automatically at
    [http://localhost:5183](http://localhost:5183).
-3. Select **Create room**, then let phones scan the displayed QR code.
-4. Each player enters a name, joins, and uses **Take photo** or **Choose photo**.
-5. The player previews and saves the photo; the host lobby updates immediately.
-6. When everyone is present, the host selects **Lock roster**, configures the
-   four role counts, and selects **Start game**.
-7. Follow the phase instructions on the shared screen and phones.
-8. Double-click `STOP_MORDER.cmd` when finished.
+3. Follow [Join and start a round](#join-and-start-a-round).
+4. Double-click `STOP_MORDER.cmd` when finished.
 
 Start uses the existing `npm.cmd run dev` stack and waits until the server,
 host, and phone app are listening before opening the browser. Starting again
@@ -97,6 +50,18 @@ It never kills Node or npm processes by image name, so Buzz and unrelated
 projects are left alone. Temporary session metadata lives in the ignored
 `.morder-runtime/` directory. Running Stop when Morder is already stopped is
 safe.
+
+## Action map
+
+Include the device and phase when an action could refer to more than one
+screen. Check the named implementation and test on your current revision.
+
+| Screen and phase | Visible action | Source | Check |
+| --- | --- | --- | --- |
+| Shared TV, discussion | **Start afstemning** | [PhaseNotice](apps/host/src/PhaseNotice.tsx) renders the button. [App](apps/host/src/App.tsx) sends `HOST_START_VOTING_EVENT`. | [Village test](apps/host/src/village/village.test.tsx) “counts a timed discussion down and leaves an untimed one to the host”. [Server test](apps/server/tests/server.test.ts) “runs the four-role loop with authoritative public and private projections”. |
+| Private phone, voting, after the vote is saved | **Lås stemme** | [ChoiceList](apps/controller/src/ChoiceList.tsx) shows the button. [GameScreen](apps/controller/src/App.tsx) sends `PLAYER_CONFIRM_SELECTION_EVENT`. | [Phone test](apps/controller/src/App.test.tsx) “lets a saved vote be locked, without filler about the deadline”. |
+| Private phone, Nattevagt | **Vælg et hus** or tap a numbered house | [GameScreen](apps/controller/src/App.tsx) sends `PLAYER_CHOOSE_HOUSE_EVENT` for the house selected in [ChoiceList](apps/controller/src/ChoiceList.tsx). | [Phone test](apps/controller/src/App.test.tsx) “still names and marks the Nattevagt's own choice”. [Server test](apps/server/tests/server.test.ts) “guards appearance, timing and the Nattevagt by connection and by value”. |
+| Private phone, voting | **Hvem skal ud?** or tap a name | [GameScreen](apps/controller/src/App.tsx) sends `PLAYER_SELECT_TARGET_EVENT` for the player chosen in [ChoiceList](apps/controller/src/ChoiceList.tsx). | [Phone test](apps/controller/src/App.test.tsx) “never shows whom the vote is for, while only the owner's screen reader is told”. |
 
 ## Install and validate
 
@@ -130,18 +95,20 @@ services and stays local.
 3. If using the terminal command, open the host at
    [http://localhost:5183](http://localhost:5183). The Windows launcher opens it
    automatically.
-4. Select **Create room**.
-5. Scan the displayed QR code with a phone camera, or open the displayed player
-   join URL. It uses the form
-   `http://<local-ip>:5184/?room=<room-code>` and prefills the room code.
-6. Enter a display name and join. The player should appear immediately on the
-   host.
-7. Take or choose a photo, check the preview, and save it. A player can replace
-   it until the host locks the roster.
-8. Select **Lock roster** on the host when onboarding is complete. Configure
-   the exact role counts, start the game, and follow the phase prompts.
-   Existing players can refresh/reconnect afterward, but new players and photo
-   changes are rejected.
+4. Follow [Join and start a round](#join-and-start-a-round).
+
+### Join and start a round
+
+1. On the shared screen, select **Opret rum**. Scan the QR code on each phone
+   or open the displayed join link on the same Wi-Fi.
+2. Enter a name, select **Deltag**, then choose a figure and clothing colour.
+   The player appears on the shared screen.
+3. For an optional portrait, open **Tilføj et billede (valgfrit)**, choose
+   **Tag billede** or **Vælg billede**, and select **Gem billede** after previewing.
+4. When everyone has joined, select **Alle er med**, set **Roller** and **Tider**,
+   then select **Start spillet**. Follow the instructions on the screen and phones.
+   Existing players can reconnect. The roster and portraits lock when the host
+   selects **Alle er med**.
 
 The Socket.IO server listens on `0.0.0.0:3101`; the host and player Vite servers
 listen on `0.0.0.0:5183` and `0.0.0.0:5184`. These Morder-specific ports avoid
@@ -169,15 +136,6 @@ four-role loop, private Sheriff result, public projection secrecy, a mid-vote
 reconnect, elimination, winner resolution, and final role reveal. It takes
 about 80 seconds because it uses the production timers.
 
-## Validation sequence
-
-1. **M0 — Multiplayer skeleton:** complete.
-2. **M1 — Complete initial playable ruleset:** implemented and technically
-   verified with Murderer, Doctor, Sheriff, and Civilian.
-3. **First real social playtest:** next; test social energy, interaction
-   leakage, comprehension, timing, network friction, and desire for another
-   round before expanding scope.
-
 ## Development workflow
 
 Start with the outcome agreed with Nicholas and the current product/decision
@@ -195,9 +153,9 @@ future roles are not implementation authority.
    checks, non-private evidence, uncertainty, and local test steps. Routine
    branches, scoped commits, non-force feature-branch pushes, and linked tracking
    updates are included unless explicitly local-only.
-4. Nicholas reviews and accepts, then authorises integration. Keep `Now` and add
-   a review-pending note while awaiting review; do not invent a column. Tests or
-   a draft PR do not authorise `Done`, issue closure, merge, or deployment.
+4. Record product acceptance separately from technical review. Keep `Now` while
+   acceptance is pending. Use the approved integration target and workflow for
+   scoped deliveries. Releases and deployment require separate authorisation.
 
 For UI work, establish the in-room player task and accepted information model.
 Reuse `START_MORDER.cmd` / `STOP_MORDER.cmd` and the existing smoke/validation
@@ -219,7 +177,6 @@ boundaries and stop at the agreed outcome.
 ## Project records
 
 - [Product](docs/PRODUCT.md) — durable purpose, experience principles, and scope.
-- [Status dashboard](docs/STATUS.md) — verified state, milestones, and one next task.
 - [GitHub Project: Morder Development](https://github.com/users/DJNOP/projects/3)
   — lightweight `Done` / `Now` / `Next` / `Later` roadmap.
 - [Decisions](docs/DECISIONS.md) — deliberately accepted choices.

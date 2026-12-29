@@ -1,5 +1,8 @@
 # Agent Instructions
 
+- Use the [action map](README.md#action-map) to find the code and check for a
+  control on the shared TV or a private phone.
+
 - Before substantial work, read `docs/STATUS.md`, then only the sections of
   `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, and `docs/DECISIONS.md` that the
   task touches; widen only when a conflict or gap appears.
