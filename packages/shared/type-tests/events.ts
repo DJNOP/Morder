@@ -1,4 +1,6 @@
 import {
+  CLOCK_SAMPLE_EVENT,
+  DEFAULT_PHASE_SECONDS,
   HOST_CREATE_ROOM_EVENT,
   HOST_LOCK_ROOM_EVENT,
   HOST_LOBBY_STATE_EVENT,
@@ -14,6 +16,12 @@ import {
 // @ts-expect-error Internal authoritative room records are not shared wire types.
 import type { RoomRecord } from "../src/index.js";
 
+const sampleClock: ClientToServerEvents[typeof CLOCK_SAMPLE_EVENT] = (acknowledge) => {
+  // @ts-expect-error The answer is a bare number, so no room or player state can ride along.
+  acknowledge({ now: 1, roomCode: "ABCD" });
+  acknowledge(1);
+};
+
 const createRoom: ClientToServerEvents[typeof HOST_CREATE_ROOM_EVENT] = (
   acknowledge,
 ) =>
@@ -23,6 +31,7 @@ const createRoom: ClientToServerEvents[typeof HOST_CREATE_ROOM_EVENT] = (
       roomCode: "ABCD",
       roomStatus: "open",
       players: [],
+      phaseSeconds: DEFAULT_PHASE_SECONDS,
       roleSetup: null,
       game: null,
     },
@@ -37,6 +46,7 @@ const lockRoom: ClientToServerEvents[typeof HOST_LOCK_ROOM_EVENT] = (
       roomCode: "ABCD",
       roomStatus: "locked",
       players: [],
+      phaseSeconds: DEFAULT_PHASE_SECONDS,
       roleSetup: null,
       game: null,
     },
@@ -93,8 +103,10 @@ const publicLobby: PublicLobbyProjection = {
       connectionState: "connected",
       photoVersion: 1,
       lifeState: "alive",
+      appearance: { figure: 0, colour: null },
     },
   ],
+  phaseSeconds: DEFAULT_PHASE_SECONDS,
   roleSetup: null,
   game: null,
 };
@@ -108,10 +120,13 @@ const privatePlayerState: PrivatePlayerState = {
     connectionState: "connected",
     photoVersion: 1,
     lifeState: "alive",
+    appearance: { figure: 0, colour: "teal" },
   },
   game: { phase: "discussion", round: 1 },
+  nightWatch: null,
 };
 
+void sampleClock;
 void createRoom;
 void lockRoom;
 void joinRoom;

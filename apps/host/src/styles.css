@@ -40,7 +40,7 @@ button:disabled {
 .host-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
   gap: 2rem;
   padding: clamp(1.25rem, 3vw, 3rem);
   background:
@@ -135,36 +135,6 @@ h1 {
   align-items: stretch;
 }
 
-.phase-card {
-  border: 1px solid #33353a;
-  border-radius: 1rem;
-  padding: clamp(1.5rem, 3vw, 2.5rem);
-  background: rgb(29 30 34 / 92%);
-  text-align: center;
-}
-
-.phase-card h2 {
-  margin: 0.25rem 0 1rem;
-  font-size: clamp(2.3rem, 5vw, 4.5rem);
-}
-
-.phase-card > p {
-  color: #c9c5bc;
-  line-height: 1.6;
-}
-
-.countdown {
-  width: 7rem;
-  margin: 1.2rem auto;
-  border-radius: 999px;
-  padding: 0.7rem 1rem;
-  background: #292b30;
-  color: #e7d9b8;
-  font-size: 2rem;
-  font-weight: 850;
-}
-
-.public-announcement,
 .role-reveal {
   margin-top: 1.25rem;
   border: 1px solid #665d42;
@@ -213,13 +183,6 @@ h1 {
   display: block;
   width: 100%;
   height: 100%;
-}
-
-.qr-caption {
-  margin-bottom: 1.25rem;
-  color: #9fa39e !important;
-  font-size: 0.8rem;
-  text-align: center;
 }
 
 .network-message {
@@ -445,8 +408,63 @@ select {
 }
 
 .role-control button {
-  min-width: 2.6rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
   padding: 0.5rem;
+}
+
+.phase-settings {
+  margin: 1.25rem 0;
+  border: 1px solid #3a3c42;
+  border-radius: 0.75rem;
+  padding: 0 1rem;
+}
+
+.phase-settings summary {
+  min-height: 2.75rem;
+  padding: 0.8rem 0;
+  cursor: pointer;
+}
+
+.phase-settings summary span {
+  margin-left: 0.6rem;
+  color: #bdb7a9;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.phase-settings small {
+  display: block;
+  margin-top: 0.2rem;
+  color: #a9aaa5;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.phase-switch {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0.75rem 0;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.phase-switch input {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: #e7d9b8;
+}
+
+.role-control > .phase-name {
+  display: block;
+}
+
+.role-control .phase-value {
+  min-width: 5.2rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .role-control span {
@@ -455,7 +473,6 @@ select {
   font-weight: 850;
 }
 
-.role-total,
 .valid {
   margin: 1rem 0;
   color: #bdb7a9;
@@ -470,11 +487,6 @@ select {
   color: #ff8993;
 }
 
-footer {
-  color: #777b78;
-  font-size: 0.75rem;
-}
-
 @media (max-width: 780px) {
   .host-header {
     align-items: flex-start;
@@ -487,5 +499,250 @@ footer {
 
   .game-layout {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The village: a 16:9 stage that always fits the screen. Lengths inside follow the stage (cqw). */
+.town {
+  --ink: rgb(24 23 40 / 88%);
+  --paper: #f8ecd2;
+  --brass: #d9ab5c;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #0d0c1c;
+  color: var(--paper);
+}
+
+.town-stage {
+  position: relative;
+  container-type: size;
+  width: min(100vw, 177.778vh);
+  aspect-ratio: 16 / 9;
+}
+
+.town canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.homes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.homes li > * {
+  position: absolute;
+}
+
+.home-name {
+  display: grid;
+  align-content: center;
+  border: 0.13cqw solid var(--brass);
+  border-radius: 0.35cqw;
+  background: #211c2b;
+  color: #fff4d8;
+  font-family: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  line-height: 1.04;
+  text-align: center;
+  white-space: pre;
+}
+
+.home-photo {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 0.18cqw solid #cda15a;
+  border-radius: 0.3cqw;
+  background: #4a3b46;
+  box-shadow: 0 0.15cqw 0.5cqw rgb(8 5 16 / 60%);
+  color: var(--paper);
+  font-family: "Palatino Linotype", Palatino, Georgia, serif;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.home-photo img,
+.notice-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home-photo,
+.home-name {
+  transition: filter 1.6s ease, opacity 1.6s ease;
+}
+
+.town[data-moment="night"] .home-photo {
+  filter: brightness(0.62) saturate(0.8);
+}
+
+.town[data-moment="night"] .home-name {
+  filter: brightness(0.8);
+}
+
+.homes li[data-life="eliminated"] .home-photo {
+  filter: grayscale(1) brightness(0.55);
+}
+
+.homes li[data-life="eliminated"] .home-name {
+  border-color: #6f6a78;
+  color: #bdb6c4;
+}
+
+.home-tag {
+  transform: translate(-50%, 6%);
+  border-radius: 0.25cqw;
+  padding: 0.08cqw 0.45cqw 0.14cqw;
+  background: var(--paper);
+  color: #211c2b;
+  font-size: 1.12cqw;
+  font-weight: 750;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.notice {
+  display: grid;
+  justify-items: center;
+  border: 1px solid #33353a;
+  border-radius: 1rem;
+  padding: 2rem 1.5rem;
+  background: rgb(29 30 34 / 92%);
+  align-content: center;
+  gap: 0.9rem;
+  text-align: center;
+}
+
+.notice h1,
+.notice p {
+  margin: 0;
+}
+
+.notice h1 {
+  max-width: 100%;
+  font-size: 2.8rem;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.notice-round {
+  color: #e9c98d;
+  font-weight: 700;
+}
+
+.notice-time {
+  color: #ffd98f;
+  font-size: 5rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notice-photo {
+  display: grid;
+  width: 11rem;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 0.3rem solid #f0e0bd;
+  border-radius: 0.4rem;
+  background: #4a3b46;
+  font-size: 6rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* One quiet caption in the corner of the sky. The square, the people and the sun stay free. */
+.town .notice {
+  position: absolute;
+  top: 1.6%;
+  left: 1.2%;
+  display: flex;
+  max-width: 54%;
+  align-items: center;
+  gap: 1.1cqw;
+  border: 0.08cqw solid rgb(217 171 92 / 45%);
+  border-radius: 0.6cqw;
+  padding: 0.55cqw 1.1cqw 0.65cqw;
+  background: rgb(24 23 40 / 84%);
+  text-align: left;
+}
+
+.town .notice h1 {
+  font-size: 2.05cqw;
+  letter-spacing: -0.01em;
+  line-height: 1.12;
+}
+
+.town .notice p {
+  color: #e6dcc8;
+  font-size: 1.3cqw;
+  line-height: 1.25;
+}
+
+.town .notice .notice-round {
+  flex: none;
+  max-width: 8.5cqw;
+  color: #e9c98d;
+  font-size: 1.2cqw;
+}
+
+.town .notice-time {
+  flex: none;
+  min-width: 4.6cqw;
+  font-size: 2.9cqw;
+  text-align: right;
+}
+
+.town .notice-photo {
+  flex: none;
+  width: 4.4cqw;
+  border-width: 0.18cqw;
+  font-size: 2.6cqw;
+}
+
+.town .notice button {
+  flex: none;
+  min-height: max(44px, 2.7cqw);
+  padding: 0 1.1cqw;
+  font-size: max(15px, 1.3cqw);
+}
+
+.town .notice .error {
+  color: #ffb0b7;
+}
+
+.sound-button {
+  position: absolute;
+  top: 1.6%;
+  right: 1.2%;
+  min-height: 44px;
+  border: 1px solid rgb(217 171 92 / 55%);
+  padding: 0 1rem;
+  background: rgb(24 23 40 / 80%);
+  color: #f8ecd2;
+  font-size: max(14px, 1.05cqw);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+:focus-visible {
+  outline: 3px solid #ffe3a0;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
   }
 }

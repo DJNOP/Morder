@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  DEFAULT_PHASE_SECONDS,
+  FIGURE_COUNT,
   MIN_PLAYERS_TO_LOCK,
   PLAYER_PHOTO_CONTENT_TYPE,
   PLAYER_PHOTO_MAX_BYTES,
@@ -13,6 +15,8 @@ import {
   type JoinRoomRequest,
   type JoinRoomResult,
   type LockRoomResult,
+  type PhaseSeconds,
+  type PlayerAppearance,
   type PlayerGameCommandResult,
   type PlayerPhotoUploadResult,
   type PlayerSession,
@@ -26,10 +30,12 @@ import {
 } from "@morder/shared";
 import {
   advanceTimedPhase,
+  chooseHouse,
   confirmSelection,
   createGame,
   selectTarget,
   startVoting,
+  toNightWatchProjection,
   toPlayerGameProjection,
   toPublicGameProjection,
   validateRoleCounts,
@@ -48,6 +54,7 @@ interface PlayerRecord {
   socketId: string | null;
   reconnectToken: string;
   photo: PlayerPhoto | null;
+  appearance: PlayerAppearance;
 }
 
 interface PlayerPhoto {
@@ -62,6 +69,7 @@ interface RoomRecord {
   status: RoomStatus;
   players: Map<string, PlayerRecord>;
   roleCounts: RoleCounts;
+  phaseSeconds: PhaseSeconds;
   game: GameState | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -109,7 +117,8 @@ export class RoomManager {
   private readonly createRoomCode: () => string;
   private readonly createPlayerId: () => string;
   private readonly createReconnectToken: () => string;
-  private readonly now: () => number;
+  /** The one clock behind every deadline. Clients sample this same source. */
+  readonly now: () => number;
   private readonly random: () => number;
   private readonly schedule: RoomManagerOptions["schedule"];
   private readonly cancelSchedule: RoomManagerOptions["cancelSchedule"];
@@ -150,6 +159,7 @@ export class RoomManager {
       status: "open",
       players: new Map(),
       roleCounts: { civilian: 0, murderer: 0, doctor: 0, sheriff: 0 },
+      phaseSeconds: { ...DEFAULT_PHASE_SECONDS },
       game: null,
       timer: null,
     };
@@ -195,6 +205,8 @@ export class RoomManager {
       socketId: playerSocketId,
       reconnectToken,
       photo: null,
+      // Players are never removed, so the join number gives every seat its own stable figure.
+      appearance: { figure: room.players.size % FIGURE_COUNT, colour: null },
     };
     room.players.set(player.id, player);
     const locator = { roomCode, playerId };
@@ -248,6 +260,18 @@ export class RoomManager {
     return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
   }
 
+  setPlayerAppearance(playerSocketId: string, { figure, colour }: PlayerAppearance): PlayerGameCommandResult {
+    const context = this.playerContext(playerSocketId);
+    if (!context) return { ok: false, error: { code: "not_joined", message: "Join a room before choosing a figure." } };
+    const { room, player } = context;
+    if (room.game) return { ok: false, error: { code: "game_already_started", message: "Figures cannot change after the game starts." } };
+    if (player.appearance.figure !== figure || player.appearance.colour !== colour) {
+      player.appearance = { figure, colour };
+      this.emitLobbyUpdated(room);
+    }
+    return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
+  }
+
   lockRoom(hostSocketId: string): LockRoomResult {
     const room = this.hostRoom(hostSocketId);
     if (!room) return { ok: false, error: { code: "room_not_found", message: "Create a room before locking the roster." } };
@@ -282,6 +306,15 @@ export class RoomManager {
     return { ok: true, lobby: this.toPublicLobby(room) };
   }
 
+  configurePhaseSeconds(hostSocketId: string, phaseSeconds: PhaseSeconds): HostGameCommandResult {
+    const room = this.hostRoom(hostSocketId);
+    if (!room) return gameError("room_not_found", "Create a room before configuring the timing.");
+    if (room.game) return gameError("game_already_started", "The timing cannot change after the game starts.");
+    room.phaseSeconds = { ...phaseSeconds };
+    this.emitLobbyUpdated(room);
+    return { ok: true, lobby: this.toPublicLobby(room) };
+  }
+
   startGame(hostSocketId: string): HostGameCommandResult {
     const room = this.hostRoom(hostSocketId);
     if (!room) return gameError("room_not_found", "Create a room before starting the game.");
@@ -296,6 +329,7 @@ export class RoomManager {
       room.roleCounts,
       this.now(),
       this.random,
+      room.phaseSeconds,
     );
     if (!created.ok) return gameError("invalid_role_configuration", created.validation.message);
     room.game = created.game;
@@ -320,6 +354,14 @@ export class RoomManager {
       playerSocketId,
       { notJoined: "Join the room before making a selection.", closed: "Selections are not open in this phase." },
       (game, playerId) => selectTarget(game, playerId, targetPlayerId),
+    );
+  }
+
+  chooseNightHouse(playerSocketId: string, targetPlayerId: string): PlayerGameCommandResult {
+    return this.applyPrivateAction(
+      playerSocketId,
+      { notJoined: "Join the room before making a selection.", closed: "Selections are not open in this phase." },
+      (game, playerId) => chooseHouse(game, playerId, targetPlayerId),
     );
   }
 
@@ -481,6 +523,7 @@ export class RoomManager {
       connectionState: player.connected ? "connected" : "disconnected",
       photoVersion: player.photo?.version ?? null,
       lifeState: this.lifeState(room, player),
+      appearance: player.appearance,
     };
   }
 
@@ -493,6 +536,7 @@ export class RoomManager {
       roomCode: room.code,
       roomStatus: room.status,
       players: [...room.players.values()].map((player) => this.toPublicLobbyPlayer(room, player)),
+      phaseSeconds: room.phaseSeconds,
       roleSetup:
         room.status === "locked" && !room.game
           ? validateRoleCounts(room.roleCounts, room.players.size)
@@ -511,6 +555,7 @@ export class RoomManager {
       roomStatus: room.status,
       self: this.toPrivatePlayerIdentity(room, player),
       game: room.game ? toPlayerGameProjection(room.game, player.id) : null,
+      nightWatch: room.game ? toNightWatchProjection(room.game, player.id) : null,
     };
   }
 

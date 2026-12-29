@@ -5,7 +5,9 @@ import type {
 } from "node:http";
 import { Server } from "socket.io";
 import {
+  CLOCK_SAMPLE_EVENT,
   CONNECTION_ROLES,
+  HOST_CONFIGURE_PHASE_SECONDS_EVENT,
   HOST_CONFIGURE_ROLES_EVENT,
   HOST_CREATE_ROOM_EVENT,
   HOST_GET_NETWORK_ADDRESSES_EVENT,
@@ -13,19 +15,23 @@ import {
   HOST_LOBBY_STATE_EVENT,
   HOST_START_GAME_EVENT,
   HOST_START_VOTING_EVENT,
+  PLAYER_CHOOSE_HOUSE_EVENT,
   PLAYER_CONFIRM_SELECTION_EVENT,
   PLAYER_PHOTO_UPLOAD_EVENT,
   PLAYER_JOIN_ROOM_EVENT,
   PLAYER_RECONNECT_EVENT,
   PLAYER_ROOM_CLOSED_EVENT,
   PLAYER_SELECT_TARGET_EVENT,
+  PLAYER_SET_APPEARANCE_EVENT,
   PLAYER_STATE_EVENT,
+  isConfigurePhaseSecondsRequest,
   isConfigureRolesRequest,
   isConnectionAuth,
   isJoinRoomRequest,
   isPlayerPhotoUploadRequest,
   isReconnectPlayerRequest,
   isSelectTargetRequest,
+  isSetAppearanceRequest,
   type ClientToServerEvents,
   type CreateRoomResult,
   type HostNetworkAddressesResult,
@@ -216,6 +222,10 @@ export const createRealtimeServer = (
 
     socket.data.role = socket.handshake.auth.role;
 
+    socket.on(CLOCK_SAMPLE_EVENT, (acknowledge) => {
+      if (typeof acknowledge === "function") acknowledge(roomManager.now());
+    });
+
     socket.on(HOST_CREATE_ROOM_EVENT, (acknowledge) => {
       if (typeof acknowledge !== "function") {
         return;
@@ -273,6 +283,19 @@ export const createRealtimeServer = (
         return;
       }
       acknowledge(roomManager.configureRoles(socket.id, request.counts));
+    });
+
+    socket.on(HOST_CONFIGURE_PHASE_SECONDS_EVENT, (request, acknowledge) => {
+      if (typeof acknowledge !== "function") return;
+      if (socket.data.role !== CONNECTION_ROLES.host) {
+        acknowledge(notAuthorizedHostGameCommand);
+        return;
+      }
+      if (!isConfigurePhaseSecondsRequest(request)) {
+        acknowledge({ ok: false, error: { code: "invalid_phase_seconds", message: "Choose whole seconds within the allowed limits." } });
+        return;
+      }
+      acknowledge(roomManager.configurePhaseSeconds(socket.id, request.phaseSeconds));
     });
 
     socket.on(HOST_START_GAME_EVENT, (acknowledge) => {
@@ -381,6 +404,32 @@ export const createRealtimeServer = (
           bytes,
         ),
       );
+    });
+
+    socket.on(PLAYER_SET_APPEARANCE_EVENT, (request, acknowledge) => {
+      if (typeof acknowledge !== "function") return;
+      if (socket.data.role !== CONNECTION_ROLES.player) {
+        acknowledge(notAuthorizedPlayerGameCommand);
+        return;
+      }
+      if (!isSetAppearanceRequest(request)) {
+        acknowledge({ ok: false, error: { code: "invalid_appearance", message: "Choose one of the offered figures and colours." } });
+        return;
+      }
+      acknowledge(roomManager.setPlayerAppearance(socket.id, request.appearance));
+    });
+
+    socket.on(PLAYER_CHOOSE_HOUSE_EVENT, (request, acknowledge) => {
+      if (typeof acknowledge !== "function") return;
+      if (socket.data.role !== CONNECTION_ROLES.player) {
+        acknowledge(notAuthorizedPlayerGameCommand);
+        return;
+      }
+      if (!isSelectTargetRequest(request)) {
+        acknowledge({ ok: false, error: { code: "invalid_target", message: "Choose a valid player." } });
+        return;
+      }
+      acknowledge(roomManager.chooseNightHouse(socket.id, request.targetPlayerId));
     });
 
     socket.on(PLAYER_SELECT_TARGET_EVENT, (request, acknowledge) => {

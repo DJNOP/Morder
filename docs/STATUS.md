@@ -2,7 +2,9 @@
 
 - **Updated:** 2026-12-28
 - **Phase:** First real social playtest
-- **Implementation state:** M1 implemented and technically verified
+- **Implementation state:** M1 implemented and technically verified; harbour-round
+  draft candidate stacked on PR #12, not deployed, awaiting game, style and physical
+  acceptance
 
 ## Current objective
 
@@ -73,9 +75,9 @@ confusion, timing friction, or local-network problems.
   win checks. Clocks, randomness, and scheduling are injected for deterministic
   tests without introducing a generic role or state-machine framework.
 - The complete loop is implemented: night actions → private Sheriff result →
-  public morning outcome → untimed discussion → host-started private voting →
+  public morning outcome → discussion → private voting →
   public vote outcome → next night or final result.
-- Night and voting last 30 seconds. Sheriff result, morning, and vote result
+- Night and voting last 30 seconds unless the host changes them. Sheriff result, morning, and vote result
   each last 6 seconds. Phases never advance early when everyone acts.
 - Current unconfirmed selections count at the deadline; confirming locks the
   choice. Missing/disagreeing special-role selections produce no team action,
@@ -99,6 +101,64 @@ confusion, timing friction, or local-network problems.
   another room no longer resumes the stored room; the phone hides its private view on
   connection loss and hides expired night views; and the roster cannot be locked with
   fewer than two players. The three browser journeys passed with synthetic players. See D-009 and [Night privacy](NIGHT-PRIVACY.md).
+- Living village (candidate in draft PR #12, awaiting physical acceptance; stacked on
+  the corrections above): during a game with up to 16 players the shared
+  screen is a harbour square with one home per player. It is driven only by
+  `PublicLobbyProjection`. More than 16 players get the plain roster. See D-011.
+- Harbour round (draft candidate stacked on PR #12; not part of PR #12 itself). See
+  D-012:
+  - **Join:** a valid QR link asks only for the name. "Skift rum" opens the code field.
+    After joining, the player can choose a figure and clothing colour. The photo is an
+    optional extra below.
+  - **Nattevagt:** every living phone shows a dark list of all living homes. The compared
+    regular phone cases used the same controls for each role, with different words in one
+    fixed-size private slot. The slot names a team by house number, and the checked
+    16-seat cases showed no role-specific scrolling. Reading differences remain open.
+  - **Phase lengths:** the host sets them under "Tider" after the roster is locked. The
+    server owns the deadlines, and a discussion with a length opens the vote by itself.
+  - **Picture:** new harbour with a fine gravel square, sky, boats and eight more houses.
+    Doors and people share one perspective scale. The central voting message is now a strip with the time.
+  - **Language:** both apps are in Danish, including lobby and setup.
+
+  - **Townspeople:** each face is one undistorted drawing. Chest and hips follow the head,
+    and seats move at different times.
+  - **Art source:** the project's own generated drawings, processed with
+    `apps/host/art/build-harbour.mjs`. The original PNG files are not in the repository.
+
+  One action or message per phase, with the same round line on both screens:
+
+  | Phase | Shared screen | Living player's phone |
+  | --- | --- | --- |
+  | Night (both phases) | Byen sover. Se på telefonen. | Choose one house, then wait for the morning |
+  | Morning | One result: who died, or nobody | The same result |
+  | Discussion | Tal sammen, the host's button, and the time if a length is set | Put the phone away |
+  | Voting | Stem på din telefon, and the time | Choose in the list; the latest saved choice counts, locked or not |
+  | Vote result and end | The public outcome, then winner and roles | The same outcome, then the winner |
+
+- Phase clock (unmerged candidate on `codex/morder-phase-countdown`, on top of the harbour
+  round): the TV and the phones count down on the server's clock instead of their own.
+  - **Sample:** each connection asks for `clock:sample` when it connects and when the page
+    becomes visible again. The answer is one number from the clock that sets the deadlines.
+    It holds no room, player, role or action, and nothing is sent to anyone else.
+  - **On the device:** time then advances with `performance.now()`. The device's wall clock
+    is not used. The visible countdown adds half the round trip, so its error is at most
+    1.5 seconds. A reply that is slower than 3 seconds or is not a valid time is refused,
+    and the device asks again after 1 second.
+  - **Private night views:** the action list and the Sheriff result close at the earliest
+    moment the server can have reached the deadline, and later taps are refused. After a
+    slow reply they can close up to one round trip early, before the countdown reaches
+    zero.
+  - **Without a sample:** the TV shows no time. Night views show the same neutral text for
+    every role, and that is never treated as expired. The ballot stays usable. When a night
+    view has expired, a later sample does not bring it back.
+  - **Long lists:** the title and the time stay at the top of the Nattevagt and the vote.
+  - This replaces the "Clock skew" limit and the "phone's own clock" wording in
+    [Night privacy](NIGHT-PRIVACY.md). The server still decides whether an action counts.
+- The village's development-only test surface is `window.__morderScene` with
+  `?scene-test=1`: `snapshot()` and `seek(seconds)` in the visible public phase. It
+  is removed when the game view closes and is not part of a production build.
+  Voting continues the discussion's movement, so its snapshot keeps the morning's
+  public `focusSeat` and `outcome`.
 - A physical phone camera photo was uploaded from the uncommitted local build,
   appeared correctly oriented on the host, and remained visible when the host
   locked the roster. Independent browser checks verified pre-lock refresh,
@@ -123,6 +183,9 @@ confusion, timing friction, or local-network problems.
 | Night privacy slice (2026-12-28) | On the final candidate, 62 tests passed across all workspaces, including 8 focused night-privacy tests. All four typechecks passed. The loopback check, performance measurement and remaining browser and device checks are in [Night privacy](NIGHT-PRIVACY.md). |
 | Player order correction (2026-12-28) | Independently reviewed candidate: 67 tests passed across all workspaces, including 5 new role-order tests that failed before the fix. All four typechecks passed. |
 | Current-flow corrections (2026-12-28) | Candidate: 83 tests passed across all workspaces (18 controller, 1 host, 58 server, 6 shared), and all four typechecks passed. Reconnect, offline and clock-change behaviour on the phone is not covered by these tests. |
+| Living village (2026-12-28) | Draft PR #12. On the original verified source, 127 tests, all four typechecks, and the production build passed. Nine synthetic Socket.IO games at 7, 14 and 16 players verified the public rendering, relative cue times and audio samples. Public outcomes changed the scene and sound. QR, a room photo, an unlocked vote after a phone reconnect, and the final reveal were checked in browsers. A physical-device playtest remains open. |
+| Harbour round (2026-12-28) | Draft candidate stacked on PR #12. After the latest corrections 156 tests passed (29 controller, 53 host, 68 server, 6 shared), and all four typechecks and the production build passed. Tests cover the night screens across roles, bounded team text for the largest teams in a 16-player room, stable house numbers, one-tap choice, reconnect, deadline refusal, unchanged public state after private actions, phase lengths, and appearance guards. Independent browser play on the reviewed runtime source covered nine rounds with 7, 14 and 16 players. Night choices and votes were accepted from the phone interface, including reconnect checks. Different private actions with the same public outcome matched the TV phase, movement and audio samples. The 16-player scene was captured and reviewed at 720p. Physical viewing distance and seated-phone observations remain open. |
+| Phase clock (2026-12-28) | Candidate: 181 tests passed (36 controller, 53 host, 70 server, 22 shared). All four typechecks and the production build passed. Tests cover a phone clock 45 seconds behind and ahead, wall-clock changes, late, invalid and unevenly delayed replies, replies from a lost connection, the neutral view without a sample, and the unchanged deadline after a reconnect over Socket.IO. The first version (`1937620`) passed independent browser checks of clocks 45 seconds off, reconnect, the vote, and scrolling and keyboard focus at 320 and 390 pixels. That review also found that private views closed late when only the reply was delayed. The correction is covered by automated tests and awaits a new browser check. |
 | Production build | `npm.cmd run build` passed for shared, server, host, and controller. |
 | Root development command | `npm.cmd run dev` launched server, host, and player services on the documented ports. |
 | Windows launcher lifecycle | Verified stopped → Start → duplicate Start → Stop → harmless Stop → Start again. The host opened at `http://localhost:5183/`, all three endpoints responded, session metadata was cleaned, all Morder ports were released, and an unrelated Node process remained running. |
@@ -131,6 +194,14 @@ confusion, timing friction, or local-network problems.
 | Physical phone/LAN | The earlier M0 physical check remains valid: a real phone scanned the QR, joined over Wi-Fi, uploaded a camera photo, and appeared on the host. The complete M1 game has not yet been played on physical phones; that is part of the next social playtest. |
 
 ## Next task
+
+Try the harbour-round draft candidate on a real TV with phones in the same room.
+Check whether players can read long nameplates from their seats, follow the townspeople at
+the current camera distance, and use Nattevagt without cues from phone brightness or reading time.
+The server accepts more than 16 players and displays the plain roster for those rooms.
+
+The camera distance is still an open decision, and the physical playtest has not been held.
+The phase-clock candidate changes neither.
 
 Issues #8 and #10 are technical review candidates. The current-flow candidate is stacked on the night-privacy candidate. Physical-device acceptance stays part of the social playtest below.
 
@@ -203,8 +274,8 @@ Only deliberate decisions are summarized here. Full records are in
   before the first social playtest?
 - Is the current 512 px / 400 KiB photo treatment and initial fallback
   sufficient across the phones used in the first social playtest?
-- Does the shared fixed night shell sufficiently limit role leakage, or do
-  Civilians need a more active neutral interaction?
+- Does the Nattevagt hide roles in practice, or do reading time and repeated taps still
+  give them away?
 - Are Doctor self-protection, repeated protection, full-team consensus, and no
   elimination on a tied vote good social rules in practice?
 - Should disconnected or absent living players continue to block team
