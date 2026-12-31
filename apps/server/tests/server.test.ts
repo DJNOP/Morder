@@ -569,10 +569,30 @@ describe("Morder lobby Socket.IO transport", () => {
     expect(await send(ada!, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: true });
     expect((await dressed).players.map((player) => player.appearance)).toEqual([appearance, { figure: 1, colour: null }]);
 
-    // Quick taps arrive in order: each is acknowledged with its own look, and the last one stands. An old phone still sends two fields.
-    const taps = [{ figure: 9, colour: "teal" }, { ...appearance, body: "round" }, { ...appearance, body: "broad" }, appearance];
-    const answers = await Promise.all(taps.map((tap) => send(ada!, PLAYER_SET_APPEARANCE_EVENT, { appearance: tap })));
-    expect(answers.map((answer) => (answer as unknown as { playerState: { self: { appearance: unknown } } }).playerState.self.appearance)).toEqual(taps);
+    // Quick taps arrive in order: each is acknowledged with its own look, and the last one stands.
+    const wear = async (wanted: object) => (await send(ada!, PLAYER_SET_APPEARANCE_EVENT, { appearance: wanted })) as unknown as { playerState: { self: { appearance: unknown } } };
+    const lookAfter = async (wanted: object) => (await wear(wanted)).playerState.self.appearance;
+    const taps = [{ ...appearance, colour: "red" }, { ...appearance, body: "round" }, { ...appearance, body: "broad" }, appearance];
+    expect(await Promise.all(taps.map(lookAfter))).toEqual(taps);
+
+    // The same look again is the same answer and no news for the shared screen, whatever order its fields come in.
+    const lobbies = vi.fn();
+    host.on(HOST_LOBBY_STATE_EVENT, lobbies);
+    const hostHasHeard = () => new Promise((resolve) => host.emit(CLOCK_SAMPLE_EVENT, resolve));
+    const first = await wear(appearance);
+    expect(await wear(Object.fromEntries(Object.entries(appearance).reverse()))).toEqual(first);
+    await hostHasHeard();
+    expect(lobbies).not.toHaveBeenCalled();
+
+    // An old phone sends two fields. A colour of its own, or none, keeps the four parts it cannot name. Another figure starts afresh.
+    expect(await lookAfter({ figure: 9, colour: "red" })).toEqual({ ...appearance, colour: "red" });
+    expect(await lookAfter({ colour: null, figure: 9 })).toEqual({ ...appearance, colour: null });
+    expect(await lookAfter({ figure: 9, colour: null })).toEqual({ ...appearance, colour: null });
+    expect(await lookAfter({ figure: 4, colour: "red" })).toEqual({ figure: 4, colour: "red" });
+    expect(await lookAfter(appearance)).toEqual(appearance);
+    await hostHasHeard();
+    expect(lobbies).toHaveBeenCalledTimes(4);
+    host.off(HOST_LOBBY_STATE_EVENT, lobbies);
 
     const phaseSeconds = { night: 15, discussion: 60, voting: 120 };
     for (const wrong of [{ night: 14 }, { night: 20.5 }, { voting: 121 }, { discussion: 59 }, { discussion: "60" }, { morning: 6 }]) {
