@@ -555,11 +555,12 @@ describe("Morder lobby Socket.IO transport", () => {
     const send = (client: TypedClient, event: string, request: unknown) =>
       new Promise<{ ok: boolean; error?: { code: string } }>((resolve) =>
         (client as unknown as { emit: (...args: unknown[]) => void }).emit(event, request, resolve));
-    const appearance = { figure: 9, colour: "teal" };
+    const appearance = { figure: 9, colour: "teal", body: "slim", face: "narrow-brown", hair: "braids-grey", outfit: "skirt" };
 
     // The connection alone says who is dressed: naming another player is not a valid request.
     for (const request of [null, {}, { appearance: { figure: 16, colour: null } }, { appearance: { figure: 1.5, colour: null } },
-      { appearance: { figure: 1, colour: "#123456" } }, { appearance: { figure: 1, colour: "toString" } }, { appearance, playerId: "player-2" }]) {
+      { appearance: { figure: 1, colour: "#123456" } }, { appearance: { figure: 1, colour: "toString" } }, { appearance: { ...appearance, hair: "narrow-brown" } }, { appearance: { ...appearance, role: "killer" } },
+      { appearance, playerId: "player-2" }]) {
       expect(await send(ada!, PLAYER_SET_APPEARANCE_EVENT, request)).toMatchObject({ ok: false, error: { code: "invalid_appearance" } });
     }
     expect(await send(stranger!, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: false, error: { code: "not_joined" } });
@@ -567,6 +568,11 @@ describe("Morder lobby Socket.IO transport", () => {
     const dressed = waitForEvent<PublicLobbyProjection>(host, HOST_LOBBY_STATE_EVENT);
     expect(await send(ada!, PLAYER_SET_APPEARANCE_EVENT, { appearance })).toMatchObject({ ok: true });
     expect((await dressed).players.map((player) => player.appearance)).toEqual([appearance, { figure: 1, colour: null }]);
+
+    // Quick taps arrive in order: each is acknowledged with its own look, and the last one stands. An old phone still sends two fields.
+    const taps = [{ figure: 9, colour: "teal" }, { ...appearance, body: "round" }, { ...appearance, body: "broad" }, appearance];
+    const answers = await Promise.all(taps.map((tap) => send(ada!, PLAYER_SET_APPEARANCE_EVENT, { appearance: tap })));
+    expect(answers.map((answer) => (answer as unknown as { playerState: { self: { appearance: unknown } } }).playerState.self.appearance)).toEqual(taps);
 
     const phaseSeconds = { night: 15, discussion: 60, voting: 120 };
     for (const wrong of [{ night: 14 }, { night: 20.5 }, { voting: 121 }, { discussion: 59 }, { discussion: "60" }, { morning: 6 }]) {

@@ -260,13 +260,13 @@ export class RoomManager {
     return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
   }
 
-  setPlayerAppearance(playerSocketId: string, { figure, colour }: PlayerAppearance): PlayerGameCommandResult {
+  setPlayerAppearance(playerSocketId: string, wanted: PlayerAppearance): PlayerGameCommandResult {
     const context = this.playerContext(playerSocketId);
     if (!context) return { ok: false, error: { code: "not_joined", message: "Join a room before choosing a figure." } };
     const { room, player } = context;
     if (room.game) return { ok: false, error: { code: "game_already_started", message: "Figures cannot change after the game starts." } };
-    if (player.appearance.figure !== figure || player.appearance.colour !== colour) {
-      player.appearance = { figure, colour };
+    if (JSON.stringify(player.appearance) !== JSON.stringify(wanted)) {
+      player.appearance = { ...wanted };
       this.emitLobbyUpdated(room);
     }
     return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
