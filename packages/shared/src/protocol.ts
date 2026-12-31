@@ -28,8 +28,6 @@ export const PHASE_SECONDS_LIMITS = {
   voting: { min: 15, max: 120 },
 } as const satisfies Record<keyof PhaseSeconds, { min: number; max: number }>;
 
-/** The drawn townspeople. A figure is an index below this count. */
-export const FIGURE_COUNT = 16;
 export const CLOTHING_COLOURS = {
   blue: "#33608f",
   teal: "#2f7672",
@@ -40,8 +38,46 @@ export const CLOTHING_COLOURS = {
   cream: "#d8c7a0",
 } as const;
 export type ClothingColour = keyof typeof CLOTHING_COLOURS;
-/** Public. `colour: null` keeps the clothes the figure was drawn in. */
-export interface PlayerAppearance { figure: number; colour: ClothingColour | null; }
+
+const pairs = <A extends string, B extends string>(first: readonly A[], second: readonly B[]) => first.flatMap((a) => second.map((b) => `${a}-${b}` as const));
+export const FACE_SHAPES = ["round", "narrow", "square"] as const;
+export const SKINS = ["light", "tan", "brown", "dark"] as const;
+export const HAIR_STYLES = ["short", "long", "braids"] as const;
+export const HAIR_COLOURS = ["dark", "copper", "blond", "grey"] as const;
+/** What a player may choose about their resident, beside the colour. Each is chosen alone and changes nothing else. */
+export const LOOKS = {
+  body: ["round", "slim", "broad"] as const,
+  /** Shape and skin. */
+  face: pairs(FACE_SHAPES, SKINS),
+  /** Length and colour. */
+  hair: pairs(HAIR_STYLES, HAIR_COLOURS),
+  /** The clothes with the headwear that belongs to them. Named by what is worn, so no name can be taken for a role. */
+  outfit: ["apron", "vest", "braces", "skirt"] as const,
+};
+export type LookPart = keyof typeof LOOKS;
+export type LookPicks = { [Part in LookPart]?: (typeof LOOKS)[Part][number] };
+/** Public. `figure` is the resident this seat starts as, and `colour: null` keeps their own colour. What is left out is as they were. */
+export interface PlayerAppearance extends LookPicks { figure: number; colour: ClothingColour | null; }
+export type Look = Required<LookPicks> & { colour: ClothingColour };
+
+/** The residents people start as, by seat: all different, and never by role. */
+const STARTERS: readonly (readonly [Look["body"], Look["face"], Look["hair"], Look["outfit"], ClothingColour])[] = [
+  ["round", "square-light", "short-copper", "apron", "cream"], ["slim", "square-tan", "short-dark", "vest", "red"],
+  ["round", "round-light", "braids-blond", "skirt", "blue"], ["broad", "square-brown", "short-grey", "braces", "green"],
+  ["slim", "narrow-dark", "short-dark", "vest", "yellow"], ["slim", "round-brown", "long-dark", "skirt", "plum"],
+  ["broad", "narrow-light", "short-copper", "braces", "teal"], ["round", "square-dark", "short-dark", "apron", "blue"],
+  ["round", "narrow-tan", "long-grey", "skirt", "red"], ["broad", "square-light", "short-grey", "vest", "teal"],
+  ["slim", "narrow-light", "long-blond", "braces", "red"], ["broad", "round-dark", "braids-dark", "skirt", "yellow"],
+  ["slim", "round-tan", "braids-dark", "apron", "green"], ["broad", "square-brown", "long-dark", "vest", "plum"],
+  ["slim", "narrow-light", "braids-copper", "skirt", "teal"], ["round", "square-dark", "short-grey", "braces", "yellow"],
+];
+/** A starting figure is an index below this count. */
+export const FIGURE_COUNT = STARTERS.length;
+/** Everything about a resident that can be seen, on every screen alike. */
+export const lookOf = ({ figure, colour, body, face, hair, outfit }: PlayerAppearance): Look => {
+  const own = STARTERS[figure % FIGURE_COUNT]!;
+  return { body: body ?? own[0], face: face ?? own[1], hair: hair ?? own[2], outfit: outfit ?? own[3], colour: colour ?? own[4] };
+};
 
 export const GAME_ROLES = {
   civilian: "civilian",
@@ -310,10 +346,15 @@ export const isConfigurePhaseSecondsRequest = (value: unknown): value is Configu
   isWithin(value.phaseSeconds.night, PHASE_SECONDS_LIMITS.night) &&
   (value.phaseSeconds.discussion === null || isWithin(value.phaseSeconds.discussion, PHASE_SECONDS_LIMITS.discussion)) &&
   isWithin(value.phaseSeconds.voting, PHASE_SECONDS_LIMITS.voting);
+const isAppearance = (value: unknown): value is PlayerAppearance => {
+  if (!isRecord(value)) return false;
+  // Old choices name a figure and a colour only. A part that is named must be one of its own kind.
+  const { figure, colour, ...picks } = value;
+  return isWithin(figure, { min: 0, max: FIGURE_COUNT - 1 }) &&
+    (colour === null || (typeof colour === "string" && Object.hasOwn(CLOTHING_COLOURS, colour))) &&
+    Object.entries(picks).every(([part, pick]) => Object.hasOwn(LOOKS, part) && (LOOKS[part as LookPart] as readonly unknown[]).includes(pick));
+};
 export const isSetAppearanceRequest = (value: unknown): value is SetAppearanceRequest =>
-  isRecord(value) && hasExactKeys(value, ["appearance"]) && isRecord(value.appearance) &&
-  hasExactKeys(value.appearance, ["figure", "colour"]) &&
-  isWithin(value.appearance.figure, { min: 0, max: FIGURE_COUNT - 1 }) &&
-  (value.appearance.colour === null || (typeof value.appearance.colour === "string" && Object.hasOwn(CLOTHING_COLOURS, value.appearance.colour)));
+  isRecord(value) && hasExactKeys(value, ["appearance"]) && isAppearance(value.appearance);
 export const isSelectTargetRequest = (value: unknown): value is SelectTargetRequest =>
   isRecord(value) && hasExactKeys(value, ["targetPlayerId"]) && typeof value.targetPlayerId === "string" && value.targetPlayerId.length > 0 && value.targetPlayerId.length <= 128;

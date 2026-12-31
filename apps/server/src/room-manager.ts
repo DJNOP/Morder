@@ -46,6 +46,7 @@ import { generateRoomCode } from "./room-code.js";
 
 const MAX_ROOM_CODE_ATTEMPTS = 100;
 const MAX_IDENTIFIER_ATTEMPTS = 10;
+const APPEARANCE_FIELDS = ["figure", "colour", "body", "face", "hair", "outfit"] as const;
 
 interface PlayerRecord {
   id: string;
@@ -260,13 +261,16 @@ export class RoomManager {
     return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
   }
 
-  setPlayerAppearance(playerSocketId: string, { figure, colour }: PlayerAppearance): PlayerGameCommandResult {
+  setPlayerAppearance(playerSocketId: string, wanted: PlayerAppearance): PlayerGameCommandResult {
     const context = this.playerContext(playerSocketId);
     if (!context) return { ok: false, error: { code: "not_joined", message: "Join a room before choosing a figure." } };
     const { room, player } = context;
     if (room.game) return { ok: false, error: { code: "game_already_started", message: "Figures cannot change after the game starts." } };
-    if (player.appearance.figure !== figure || player.appearance.colour !== colour) {
-      player.appearance = { figure, colour };
+    const worn = player.appearance;
+    // An old phone knows figure and colour only. A new colour keeps the parts it cannot name, and another figure starts afresh.
+    const next = Object.keys(wanted).length === 2 && wanted.figure === worn.figure ? { ...worn, colour: wanted.colour } : { ...wanted };
+    if (APPEARANCE_FIELDS.some((field) => worn[field] !== next[field])) {
+      player.appearance = next;
       this.emitLobbyUpdated(room);
     }
     return { ok: true, playerState: this.toPrivatePlayerState(room, player) };
