@@ -192,6 +192,13 @@ describe("timed views at the deadline", () => {
     expect(markup).toContain("Lås stemme");
     expect(markup).not.toContain("disabled");
   });
+
+  it.each([[false, "Stemme gemt"], [true, "Stemme låst"]])("draws a vote the server already holds, as after a reconnect, without naming it (locked: %s)", async (confirmed, receipt) => {
+    const markup = await render({ phase: "voting", round: 1, deadline, candidates: [target, teammate], ownSelection: "p2", confirmed }, deadline - 1);
+    expect(markup).toContain(receipt);
+    // Once, as a row like the others.
+    expect(visibleText(markup).match(/Grace/g)).toHaveLength(1);
+  });
 });
 
 describe("the words in the night slot", () => {
@@ -238,14 +245,22 @@ describe("the words in the night slot", () => {
   });
 });
 
+/** What a person looking at the phone can read. */
+const visibleText = (markup: string) => markup.replace(/<[^>]*>/g, "|");
+// Vitest empties imported stylesheets, so the file itself is read.
+const readStyles = async () => {
+  const fs = await vi.importActual<{ readFileSync: (path: URL, encoding: string) => string }>("node:fs");
+  return fs.readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+};
+
 describe("the choice list", () => {
   const ada = { id: "p1", displayName: "Ada", photoVersion: null };
   const twins = ["09", "10"].map((end, i) => ({ id: `p${i + 2}`, displayName: `Prøvespiller Langnavn ${end}`, photoVersion: i ? 3 : null }));
-  const render = async (props: { saved?: string; pending?: string; confirmed?: boolean }) => {
+  const render = async (props: { saved?: string; pending?: string; confirmed?: boolean }, kind: "vote" | "night" = "vote") => {
     await loadApp();
     const { ChoiceList } = await import("./ChoiceList");
     return renderToStaticMarkup(
-      <ChoiceList kind="vote" candidates={[ada, ...twins]} selfId="p1" roomCode="ABCD" saved={props.saved ?? null} pending={props.pending ?? null}
+      <ChoiceList kind={kind} candidates={[ada, ...twins]} selfId="p1" roomCode="ABCD" saved={props.saved ?? null} pending={props.pending ?? null}
         confirmed={props.confirmed ?? false} labelledBy="q" onSelect={() => {}} onConfirm={() => {}} />,
     );
   };
@@ -262,24 +277,58 @@ describe("the choice list", () => {
 
   it("says saved only for what the server has acknowledged", async () => {
     const first = await render({ pending: "p2" });
-    expect(first).toContain("Du har ikke stemt");
-    expect(first).not.toMatch(/data-receipt="saved"|aria-pressed="true"/);
+    expect(first).toContain("Gemmer …");
+    expect(first).not.toMatch(/data-receipt="saved"|Stemme gemt|aria-pressed="true"/);
     const change = await render({ saved: "p2", pending: "p3" });
-    expect(change).toContain("Din stemme: Prøvespiller Langnavn 09");
-    expect(change).toContain("Skifter til Prøvespiller Langnavn 10");
+    expect(change).toContain("Gemmer …");
     expect(change).toContain('data-saved-id="p2"');
-    expect(change).not.toMatch(/data-receipt="saved"|Lås stemme/);
+    expect(change).not.toMatch(/data-receipt="saved"|Stemme gemt|Lås stemme/);
   });
 
   it("lets a saved vote be locked, without filler about the deadline", async () => {
     const saved = await render({ saved: "p2" });
     expect(saved).toContain('data-receipt="saved"');
+    expect(saved).toContain("Stemme gemt");
+    expect(saved).toContain("Tryk på et andet navn for at skifte.");
     expect(saved).toContain("Lås stemme");
+    expect(saved).not.toContain("disabled");
     const locked = await render({ saved: "p2", confirmed: true });
-    expect(locked).toContain("Låst.");
+    expect(locked).toContain("Stemme låst");
+    expect(locked).not.toMatch(/Låst\.|for at skifte/);
     expect(saved + locked).not.toContain("tiden er gået");
     expect(locked.match(/<button[^>]* disabled=""/g)).toHaveLength(3);
     expect(locked).not.toContain("Lås stemme");
+  });
+
+  it("never shows whom the vote is for, while only the owner's screen reader is told", async () => {
+    const rows = (markup: string) => markup.slice(0, markup.indexOf('<div class="receipt"'));
+    const unmarked = (markup: string) => rows(markup).replace(/ (aria-pressed="(true|false)"|disabled="")/g, "");
+    const empty = await render({});
+    const steps = [{ pending: "p2" }, { saved: "p2" }, { saved: "p2", pending: "p3" }, { saved: "p3" }, { saved: "p3", confirmed: true }];
+    for (const step of steps) {
+      const markup = await render(step);
+      // Apart from the state for assistive technology, every row is the row of an empty ballot.
+      expect(unmarked(markup)).toBe(unmarked(empty));
+      expect(visibleText(markup.slice(rows(markup).length))).not.toMatch(/Ada|Langnavn/);
+      const pressed = [...markup.matchAll(/aria-pressed="true"[^>]*data-candidate-id="(\w+)"/g)].map((match) => match[1]);
+      expect(pressed).toEqual(step.saved ? [step.saved] : []);
+    }
+    // So no style outside the Nattevagt may depend on that state. The ink is only drawn there.
+    const pressedRules = (await readStyles()).split(/\r?\n/).filter((line) => line.includes(".choice") && line.includes("aria-pressed") && !line.startsWith("[data-night] "));
+    expect(pressedRules).toEqual(['.choice[aria-pressed="true"] .choice-mark path {']);
+    expect(empty).not.toContain("choice-mark");
+  });
+
+  it("still names and marks the Nattevagt's own choice", async () => {
+    const change = await render({ saved: "p2", pending: "p3" }, "night");
+    expect(change).toContain("Dit valg: Prøvespiller Langnavn 09");
+    expect(change).toContain("Skifter til Prøvespiller Langnavn 10 …");
+    expect(change).toMatch(/data-candidate-id="p3" data-pending="true"/);
+    expect(change).toMatch(/aria-pressed="true"[^>]*data-candidate-id="p2"/);
+    expect(change.match(/class="choice-mark"/g)).toHaveLength(3);
+    expect(await render({ pending: "p3" }, "night")).toContain("Sender Prøvespiller Langnavn 10 …");
+    expect(await render({ saved: "p2" }, "night")).toContain("Tryk på et andet hus for at skifte.");
+    expect(await readStyles()).toMatch(/\[data-night\] \.choice\[aria-pressed="true"\] \{\s*background: #34364f;\s*font-weight: 800;/);
   });
 });
 

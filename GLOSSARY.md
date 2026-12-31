@@ -20,6 +20,9 @@ Settled terms only. Rules live in [Decisions](docs/DECISIONS.md) and wire types 
   if unconfirmed.
 - **Confirmation:** locks a player's own vote. It never ends a phase early. The Nattevagt
   has none.
+- **Anonymous vote:** only the shared outcome of a vote is announced, never who voted for
+  whom or how many have voted. The voter's own phone confirms that the vote is saved or
+  locked, without showing the name.
 - **Deadline:** the server time at which a timed phase closes. Actions at or after
   it are rejected.
 - **Phase length:** how long night actions, discussion and voting last. The host sets it
