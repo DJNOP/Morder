@@ -576,9 +576,10 @@ describe("Morder lobby Socket.IO transport", () => {
     expect(await Promise.all(taps.map(lookAfter))).toEqual(taps);
 
     // The same look again is the same answer and no news for the shared screen, whatever order its fields come in.
+    const hostHasHeard = () => new Promise((resolve) => host.emit(CLOCK_SAMPLE_EVENT, resolve));
+    await hostHasHeard();
     const lobbies = vi.fn();
     host.on(HOST_LOBBY_STATE_EVENT, lobbies);
-    const hostHasHeard = () => new Promise((resolve) => host.emit(CLOCK_SAMPLE_EVENT, resolve));
     const first = await wear(appearance);
     expect(await wear(Object.fromEntries(Object.entries(appearance).reverse()))).toEqual(first);
     await hostHasHeard();
