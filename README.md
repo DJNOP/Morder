@@ -12,8 +12,8 @@ M1, the complete initial four-role ruleset, is implemented and technically
 verified:
 
 - one command starts the host, phone/player client, and Socket.IO server;
-- Windows launchers start the stack, open the host when it is ready, and stop
-  only the tracked Morder process tree;
+- Windows launchers build and serve the game, open the host when it is ready,
+  and stop only the tracked Morder process;
 - a host creates an ephemeral room with a short non-ambiguous code;
 - the host shows a locally generated QR code, room-specific LAN join URL, and
   live public lobby;
@@ -65,6 +65,7 @@ packages/
 scripts/
   dev.mjs             Minimal multi-process development launcher
   morder-session.ps1  Windows session tracking and safe start/stop helper
+  morder-runtime.mjs  Serves the built game for the Windows launcher
   smoke-lobby.mjs     Live room/join/reconnect smoke scenario
 START_MORDER.cmd       Double-click Windows launcher
 STOP_MORDER.cmd        Project-specific Windows shutdown
@@ -74,29 +75,45 @@ The repository uses native npm workspaces without a monorepo framework.
 
 ## Start and stop Morder on Windows
 
-The simplest local workflow is:
+Run `npm.cmd install` once before the first start. The game screens are in
+Danish, so the button names below are too.
 
 1. Double-click `START_MORDER.cmd` in the repository root.
-2. Wait for the shared host to open automatically at
-   [http://localhost:5183](http://localhost:5183).
-3. Select **Create room**, then let phones scan the displayed QR code.
-4. Each player enters a name, joins, and uses **Take photo** or **Choose photo**.
-5. The player previews and saves the photo; the host lobby updates immediately.
-6. When everyone is present, the host selects **Lock roster**, configures the
-   four role counts, and selects **Start game**.
+2. Answer **Who should be able to join?** Press Enter for this computer only, or
+   type the number of the home network your phones use. The question is skipped
+   if the computer has no private network address.
+3. Wait for the build to finish. The shared screen then opens at
+   [http://127.0.0.1:5183](http://127.0.0.1:5183).
+4. Select **Opret rum**, then let phones scan the displayed QR code.
+5. Each player enters a name and selects **Deltag**. A photo is optional: open
+   **Tilføj et billede (valgfrit)**, use **Tag billede** or **Vælg billede**,
+   check the preview and select **Gem billede**.
+6. When everyone is present, select **Alle er med** on the shared screen. Set
+   the role counts and select **Start spillet**. New players and photo changes
+   are now rejected, but existing players can still reconnect.
 7. Follow the phase instructions on the shared screen and phones.
-8. Double-click `STOP_MORDER.cmd` when finished.
+8. Double-click `STOP_MORDER.cmd` when finished. This closes every room.
 
-Start uses the existing `npm.cmd run dev` stack and waits until the server,
-host, and phone app are listening before opening the browser. Starting again
-does not create a duplicate stack; it reopens the host for the existing tracked
-session.
+Start makes a production build and serves it from one hidden Node process. It
+does not use the development servers. Starting again while the game runs reopens
+the shared screen without a new build or question. To change who can join, or to
+play newer code, stop first and then start again.
 
-Stop terminates only the exact process tree recorded for the Morder launcher.
-It never kills Node or npm processes by image name, so Buzz and unrelated
-projects are left alone. Temporary session metadata lives in the ignored
-`.morder-runtime/` directory. Running Stop when Morder is already stopped is
-safe.
+Stop ends only the process that Start recorded, after checking that it is still
+this folder's game. Other Node processes are left alone. The record lives in the
+ignored `.morder-runtime/` directory. Running Stop when Morder is already stopped
+is safe.
+
+Two environment variables change the start when set to `1`. `MORDER_LOCAL_ONLY`
+skips the question and keeps the game on this computer. `MORDER_SKIP_BROWSER`
+leaves the browser closed and does not wait for a key press after an error. They
+apply to the terminal where they are set:
+
+```powershell
+$env:MORDER_LOCAL_ONLY = "1"
+$env:MORDER_SKIP_BROWSER = "1"
+.\START_MORDER.cmd
+```
 
 ## Install and validate
 
@@ -117,43 +134,57 @@ GitHub Actions CI runs `npm ci`, the shared build, typecheck, tests, and the
 production build on a clean Node 24 checkout; the smoke scenario needs running
 services and stays local.
 
-## Command-line development and local-network play
+After changing the Windows launcher, the runtime or a development address, also
+run the launcher tests:
 
-1. Connect the computer and player phones to the same trusted local network.
-2. Either use `START_MORDER.cmd`, or start all three processes from a terminal
-   in the repository root:
+```powershell
+npm.cmd run test:launcher
+```
 
-   ```powershell
-   npm.cmd run dev
-   ```
+They build the shared package and the server, then check served files, addresses
+and safe start and stop. They do not start the real game. The start and stop
+checks run only on Windows. Neither `npm.cmd test` nor CI includes these tests.
 
-3. If using the terminal command, open the host at
-   [http://localhost:5183](http://localhost:5183). The Windows launcher opens it
-   automatically.
-4. Select **Create room**.
-5. Scan the displayed QR code with a phone camera, or open the displayed player
-   join URL. It uses the form
-   `http://<local-ip>:5184/?room=<room-code>` and prefills the room code.
-6. Enter a display name and join. The player should appear immediately on the
-   host.
-7. Take or choose a photo, check the preview, and save it. A player can replace
-   it until the host locks the roster.
-8. Select **Lock roster** on the host when onboarding is complete. Configure
-   the exact role counts, start the game, and follow the phase prompts.
-   Existing players can refresh/reconnect afterward, but new players and photo
-   changes are rejected.
+## Play with phones on the local network
 
-The Socket.IO server listens on `0.0.0.0:3101`; the host and player Vite servers
-listen on `0.0.0.0:5183` and `0.0.0.0:5184`. These Morder-specific ports avoid
-colliding with the local Buzz development stack.
+Phones can join only a game started with `START_MORDER.cmd` and a network chosen
+in step 2 above. You can choose at most one network, and only before the game
+starts. Connect the computer and the phones to the same trusted home network. Do
+not choose a VPN or a public network.
+
+| Part | This computer only | Network chosen |
+| --- | --- | --- |
+| Shared screen, port 5183 | `127.0.0.1` | `127.0.0.1` |
+| Phone page, port 5184 | `127.0.0.1` | The chosen address |
+| Game server, port 3101 | `127.0.0.1` | `127.0.0.1` and the chosen address |
+
+The shared screen always stays on the computer. Players scan the QR code or open
+the link shown under it. The link has the form
+`http://<chosen-address>:5184/?room=<room-code>` and prefills the room code. If
+the shared screen says **Linket virker kun på denne computer.**, the game was
+started for this computer only. Stop it and start again with a network.
 
 The SVG QR is generated in the host browser from that public join URL; no
-external QR service or private reconnect capability is involved. If several
-local addresses exist, the host allows choosing one and updates the QR. If none
-is detected, it shows a browser-hostname fallback and warns when that is
-loopback. Same-Wi-Fi phone joining has been physically verified. Guest-network
-client isolation, VPN adapters, or a firewall can still prevent access on a
-different network.
+external QR service or private reconnect capability is involved. Joining
+from a real phone on the same Wi-Fi was verified with an earlier version. The
+built game started by `START_MORDER.cmd` has so far been tested only on loopback.
+Guest-network client isolation, VPN adapters, or a firewall can prevent access.
+
+## Command-line development
+
+```powershell
+npm.cmd run dev
+```
+
+This starts the server and both Vite development servers on `127.0.0.1` with the
+same three ports. Phones cannot connect to them. Open the shared screen at
+[http://127.0.0.1:5183](http://127.0.0.1:5183) and the player link on the same
+computer. Use a separate browser profile for each test player, because a browser
+profile remembers one player.
+
+Press Ctrl+C in the terminal to stop. `STOP_MORDER.cmd` does not stop development
+servers. Stop the development servers before using `START_MORDER.cmd`, and the
+other way round, because both need the same ports.
 
 ## Live smoke check
 

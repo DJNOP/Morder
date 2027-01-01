@@ -1,12 +1,15 @@
 import { createServer } from "node:http";
 import { createRealtimeServer } from "./create-server.js";
 
-const host = process.env.HOST?.trim() || "0.0.0.0";
+// Development stays on this computer. Phones on the network use the built game, see START_MORDER.cmd.
+const host = "127.0.0.1";
 const configuredPort = Number.parseInt(process.env.PORT ?? "3101", 10);
 const port = Number.isSafeInteger(configuredPort) ? configuredPort : 3101;
 
 const httpServer = createServer();
-createRealtimeServer(httpServer);
+createRealtimeServer(httpServer, {
+  getNetworkAddresses: () => [{ address: host, isPrivate: true }],
+});
 
 httpServer.on("error", (error) => {
   console.error("Real-time server failed:", error);
