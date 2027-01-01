@@ -12,6 +12,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run build --workspace @morder/shared && npm run test --workspaces --if-present",
     "build": "npm run build --workspace @morder/shared && npm run build --workspace @morder/server && npm run build --workspace @morder/host && npm run build --workspace @morder/controller",
+    "test:launcher": "npm run build --workspace @morder/shared && npm run build --workspace @morder/server && node --test scripts/morder-runtime.test.mjs",
     "smoke": "node scripts/smoke-lobby.mjs"
   },
   "devDependencies": {

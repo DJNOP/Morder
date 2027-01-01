@@ -22,12 +22,16 @@ packages/
   shared/       TypeScript wire contracts, validation, and URL utilities
 ```
 
-It uses strict TypeScript, React, Vite, Socket.IO, and Vitest. A small
-repository-owned launcher builds shared contracts and starts the three runtime
-workspaces without a monorepo framework. Morder uses fixed local ports 5183
+It uses strict TypeScript, React, Vite, Socket.IO, and Vitest. For development, a
+small repository-owned script (`npm run dev`) builds shared contracts and starts
+the three workspaces on `127.0.0.1` without a monorepo framework. For play on
+Windows, `START_MORDER.cmd` makes a production build and serves both clients and
+the game server from one Node process, `scripts/morder-runtime.mjs`.
+Morder uses fixed local ports 5183
 (host), 5184 (phone/player), and 3101 (server), distinct from Buzz's active
 development ports. Both clients derive the Socket.IO hostname from the page
-host, with an optional `VITE_SERVER_URL` override.
+host. Development accepts an optional `VITE_SERVER_URL` override, which the
+Windows launcher clears for its build.
 
 Do not make Morder depend on Buzz. Copy the small proven pieces that remain
 appropriate, rename them, remove game-specific fields, and add Morder tests.
@@ -140,24 +144,28 @@ removal/expiry policy is still needed before one is implemented.
 
 ## Joining and local-network play
 
-M0a implements the reusable parts of Buzz's local-network approach:
+Phone access is opt-in, and only the Windows launcher offers it:
 
-- bind the server and both Vite development servers to `0.0.0.0`;
-- discover usable local IPv4 addresses on the server without depending on
-  adapter names;
-- let the host select among plausible addresses and display a copyable
-  room-specific player URL;
-- prefill but do not auto-submit the room join; and
-- preserve manual room-code entry as the reliable fallback.
+- Keep the server and both Vite development servers on `127.0.0.1`.
+- Let the person who starts the game choose at most one private IPv4 address
+  before startup, with this computer only as the default.
+- Serve the phone page on the chosen address and the game server on both that
+  address and `127.0.0.1`, while the shared screen stays on `127.0.0.1`.
+- Refuse an address that is not a private one on this computer, and refuse
+  requests with an unexpected `Host` or, on the game server, `Origin` header.
+- Display a copyable room-specific player URL for the chosen address.
+- Prefill but do not auto-submit the room join.
+- Preserve manual room-code entry as the reliable fallback.
 
 M0b adds `qrcode.react` and renders that existing public URL as a high-contrast
 SVG in the host browser with error-correction level M and a quiet margin. The
-QR is generated locally, changes with the selected address, and contains only
+QR is generated locally, uses the address the server reports, and contains only
 the player URL and room code—not a reconnect capability or other private data.
 The visible/copyable URL and manual room-code entry remain fallbacks.
 
-A real phone has scanned the QR, opened the player page, joined over the same
-Wi-Fi, and appeared in the host lobby. Other networks may still expose
+With an earlier version, a real phone scanned the QR, opened the player page,
+joined over the same Wi-Fi, and appeared in the host lobby. The built Windows
+launcher has been tested only on loopback. Other networks may still expose
 firewall, VPN, guest-network, or client-isolation problems and should be treated
 as environment-specific troubleshooting rather than automatically changing
 machine network settings.
@@ -194,8 +202,10 @@ each, use small feature components rather than importing Buzz's coupled
 
 The current clients provide:
 
-- host: connection status, create-room action, LAN-address selection, locally
-  generated QR, copyable join URL, a live public photo/name lobby, and a
+- host: connection status, create-room action, an address selector that appears
+  only when the server reports several addresses (the Windows launcher and
+  `npm run dev` each report one), locally generated QR, copyable join
+  URL, a live public photo/name lobby, and a
   one-way roster lock, role-count controls, public phase timers/outcomes,
   host-started voting, public life state, winner, and final role reveal; and
 - controller: connection status, URL-prefilled/manual join form, join errors,
@@ -225,6 +235,9 @@ Use the proven Buzz test shape, adapted to hidden information:
   for every recipient class.
 - **Frontend tests:** join-query handling, photo preparation errors, phase
   rendering, and absence of secret data dependencies in public components.
+- **Launcher tests:** `npm run test:launcher` checks served files, listening
+  addresses, refused requests, and that start and stop leave other processes
+  alone. The start and stop checks run only on Windows.
 - **Live smoke test:** start the real stack and exercise room creation, joins,
   projection isolation, reconnect, and host closure.
 - **Physical checks:** QR scan, camera/file chooser, photo performance, several
@@ -240,10 +253,11 @@ injected clocks, randomness, and scheduling so fixed-duration behavior is
 tested without real delays.
 
 The live smoke starts from the real HTTP/Socket.IO surfaces and runs M0 plus a
-production-timed five-player four-role game through final reveal. Independent
-browser checks completed a four-player game across isolated origins, including
-the advertised LAN address. The earlier same-Wi-Fi physical-phone check covers
-QR join and camera-photo upload; the next social playtest must cover the full
+production-timed five-player four-role game through final reveal. With an earlier
+version, independent browser checks completed a four-player game across isolated
+origins, including the advertised LAN address, and a same-Wi-Fi physical-phone
+check covered QR join and camera-photo upload. The built Windows launcher has
+been tested only on loopback. The next social playtest must cover the full
 game on physical phones.
 
 ## Deployment assumptions
