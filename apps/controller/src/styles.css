@@ -365,7 +365,7 @@ button:disabled {
   background: var(--indigo);
 }
 
-/* Keeps a focused row clear of the question and of the receipt at its tallest: a long name beside the lock button at 320 px. */
+/* Keeps a focused row clear of the question and of the receipt at its tallest: two long names in the Nattevagt at 320 px. */
 html:has(.question) {
   scroll-padding: calc(3rem + env(safe-area-inset-top)) 0 calc(9.5rem + env(safe-area-inset-bottom));
 }
@@ -467,18 +467,13 @@ html:has(.question) {
   opacity: 1;
 }
 
-.choice:disabled:not([aria-pressed="true"]) > * {
+.choice:disabled > * {
   opacity: 0.5;
 }
 
 .choice:active:not(:disabled),
 .choice[data-pending] {
   background: rgb(227 167 80 / 22%);
-}
-
-.choice[aria-pressed="true"] {
-  background: rgb(227 167 80 / 48%);
-  font-weight: 800;
 }
 
 .choice-name {
@@ -620,8 +615,10 @@ html:has(.question) {
   filter: brightness(0.7);
 }
 
+/* Only the Nattevagt shows its choice. A vote is never marked, so nobody can read it over a shoulder. */
 [data-night] .choice[aria-pressed="true"] {
   background: #34364f;
+  font-weight: 800;
 }
 
 button:active:not(:disabled) {

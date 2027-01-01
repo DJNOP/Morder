@@ -131,12 +131,12 @@ export const GameScreen = ({ session, clock, isLive, onState }: { session: Playe
       {line ? <p>{line}</p> : null}
     </section>
   );
-  const list = (kind: "vote" | "night") => (
+  const list = (kind: "vote" | "night", label: string) => (
     <ChoiceList kind={kind} candidates={candidates} selfId={session.self.id} roomCode={session.roomCode} saved={ownSelection} pending={pending}
-      confirmed={confirmed} labelledBy="question" onSelect={select} onConfirm={confirm} />
+      confirmed={confirmed} label={label} onSelect={select} onConfirm={confirm} />
   );
   const question = (title: string) => (
-    <div className="question"><h1 id="question">{title}</h1><div className="phone-time" role="timer">{countdown === null ? null : `${countdown} sek.`}</div></div>
+    <div className="question"><h1>{title}</h1><div className="phone-time" role="timer">{countdown === null ? null : `${countdown} sek.`}</div></div>
   );
 
   if (game.phase === "eliminated") return calm("Du er ude", "Følg med på fællesskærmen.");
@@ -149,7 +149,7 @@ export const GameScreen = ({ session, clock, isLive, onState }: { session: Playe
         <p className="section-label">Runde {game.round} · Nattevagt</p>{question("Vælg et hus")}
         <NightSlot label="Din rolle" {...nightWords(game, watch)} />
         <p className="night-error" role="alert">{error}</p>
-        {list("night")}
+        {list("night", "Vælg et hus")}
       </section>
     );
   }
@@ -166,7 +166,8 @@ export const GameScreen = ({ session, clock, isLive, onState }: { session: Playe
     );
   }
   if (game.phase === "voting") {
-    return <section className="game-screen" data-phase={game.phase}>{heading}{question("Hvem skal ud?")}{error ? <p className="error" role="alert">{error}</p> : null}{list("vote")}</section>;
+    // A vote the server has locked leaves nothing to answer here. The heading is no longer than the question, so nothing moves.
+    return <section className="game-screen" data-phase={game.phase}>{heading}{question(confirmed ? "Se på TV’et" : "Hvem skal ud?")}{error ? <p className="error" role="alert">{error}</p> : null}{list("vote", "Hvem skal ud?")}</section>;
   }
   if (game.phase === "discussion") return calm("Tal sammen", "Læg telefonen fra dig.");
   return calm(
